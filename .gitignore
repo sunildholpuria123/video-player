@@ -5,3 +5,10 @@ local.properties
 *.iml
 captures/
 .kotlin/
+
+# Release signing (never commit)
+/keystore/
+keystore.properties
+*.jks
+# Built APKs
+/apk/
