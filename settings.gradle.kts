@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "PowerPlayer"
 include(":app")
+include(":focustest")

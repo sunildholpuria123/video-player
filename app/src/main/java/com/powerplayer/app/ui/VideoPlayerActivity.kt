@@ -46,6 +46,7 @@ import com.powerplayer.app.data.PlayerPrefs
 import com.powerplayer.app.databinding.ActivityVideoPlayerBinding
 import com.powerplayer.app.databinding.RowOptionBinding
 import com.powerplayer.app.player.AudioPlaybackService
+import com.powerplayer.app.player.BackgroundVideoService
 import com.powerplayer.app.player.OpenedMedia
 import com.powerplayer.app.player.PlaylistHolder
 import com.powerplayer.app.player.VlcEngine
@@ -186,12 +187,38 @@ class VideoPlayerActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemUi()
+        // Android can briefly "resume" us while the phone is asleep/locked (e.g. when a call
+        // screen closes). Only leave background mode when the user can really see the player.
+        if (inBackground && userCanSeePlayer()) {
+            inBackground = false
+            BackgroundVideoService.stop(this)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && inBackground && userCanSeePlayer()) {
+            inBackground = false
+            BackgroundVideoService.stop(this)
+        }
+    }
+
+    private fun userCanSeePlayer(): Boolean {
+        val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+        return power.isInteractive && !keyguard.isKeyguardLocked
     }
 
     override fun onPause() {
         super.onPause()
         if (!isInPip()) {
-            if (!keepPlayingInBackground()) player.pause()
+            if (keepPlayingInBackground()) {
+                // Still in front at this moment, so Android lets us start the foreground service.
+                val wasRunning = inBackground && BackgroundVideoService.isRunning
+                inBackground = true
+                BackgroundVideoService.controller = backgroundController
+                if (!wasRunning) BackgroundVideoService.update(this)
+            } else player.pause()
             saveProgress()
         }
     }
@@ -199,14 +226,30 @@ class VideoPlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         saveProgress()
-        if (!keepPlayingInBackground()) player.pause()
+        if (!inBackground && !isInPip()) player.pause()
         player.detachViews()
     }
 
     /** Settings › "Play in background": the sound keeps going when you leave the player. */
-    private fun keepPlayingInBackground() = prefs.playInBackground && !isFinishing && player.isPlaying
+    private fun keepPlayingInBackground() =
+        prefs.playInBackground && !isFinishing && (player.isPlaying || resumeOnFocusGain || inBackground)
+
+    /** True while the sound plays on after leaving the player (BackgroundVideoService running). */
+    private var inBackground = false
+
+    private val backgroundController = object : BackgroundVideoService.Controller {
+        override val isPlaying get() = player.isPlaying
+        override val title get() = playlist.getOrNull(index)?.title ?: getString(R.string.app_name)
+        override fun togglePlay() {
+            handler.post { this@VideoPlayerActivity.togglePlay() }
+        }
+        override fun stopFromNotification() {
+            handler.post { player.pause(); saveProgress(); finish() }
+        }
+    }
 
     override fun onDestroy() {
+        if (BackgroundVideoService.controller === backgroundController) BackgroundVideoService.stop(this)
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(pipReceiver) }
         abandonFocus()
@@ -325,12 +368,14 @@ class VideoPlayerActivity : AppCompatActivity() {
                 b.btnPlay.contentDescription = "Pause"
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 updatePipParams()
+                if (inBackground) BackgroundVideoService.refresh()
             }
             MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
                 b.btnPlay.setImageResource(R.drawable.ic_play)
                 b.btnPlay.contentDescription = "Play"
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 updatePipParams()
+                if (inBackground) BackgroundVideoService.refresh()
             }
             MediaPlayer.Event.LengthChanged -> {
                 b.seekBar.max = event.lengthChanged.toInt()
@@ -501,6 +546,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun togglePlay() {
+        resumeOnFocusGain = false
         if (player.isPlaying) player.pause()
         else if (player.playerState == IMedia.State.Ended) loadCurrent()
         else if (requestFocus()) player.play()
@@ -996,13 +1042,38 @@ class VideoPlayerActivity : AppCompatActivity() {
                     .setUsage(AudioAttributesCompat.USAGE_MEDIA)
                     .setContentType(AudioAttributesCompat.CONTENT_TYPE_MOVIE).build()
             )
-            .setOnAudioFocusChangeListener { change ->
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                    player.pause()
-                }
-            }
+            .setOnAudioFocusChangeListener { change -> onFocusChange(change) }
             .build().also { focusRequest = it }
         return AudioManagerCompat.requestAudioFocus(audioManager, req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    // Calls/alarms (TRANSIENT): pause, then resume when they end. Notification sounds (DUCK):
+    // play quieter for a moment. Another player starting (LOSS): pause and stay paused.
+    private var resumeOnFocusGain = false
+    private var duckedFrom = -1
+
+    private fun onFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                resumeOnFocusGain = false
+                player.pause()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (player.isPlaying) {
+                resumeOnFocusGain = true
+                player.pause()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (duckedFrom < 0) {
+                duckedFrom = player.volume
+                player.volume = (duckedFrom * 0.3f).toInt().coerceAtLeast(10)
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (duckedFrom >= 0) { player.volume = duckedFrom; duckedFrom = -1 }
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    player.play()
+                }
+            }
+        }
     }
 
     private fun abandonFocus() {

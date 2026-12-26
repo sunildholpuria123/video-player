@@ -47,7 +47,7 @@ abstract class LibraryFragment : Fragment() {
         b.swipeRefresh.setColorSchemeColors(com.powerplayer.app.ui.AppTheme.color(requireContext(), R.attr.ppAccent))
         b.swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.surface)
         b.swipeRefresh.setOnRefreshListener { vm.load() }
-        b.btnGrant.setOnClickListener { (activity as? MainActivity)?.requestMediaPermission() }
+        b.btnGrant.setOnClickListener { requestAccess() }
 
         b.btnSearch.setOnClickListener { setSearchOpen(true) }
         b.btnCloseSearch.setOnClickListener { setSearchOpen(false) }
@@ -79,12 +79,32 @@ abstract class LibraryFragment : Fragment() {
         }
     }
 
-    /** True when the empty state should show; also handles the permission prompt. */
+    /** Videos vs music need different permissions. */
+    protected abstract val isVideoTab: Boolean
+
+    private fun requestAccess() {
+        val main = activity as? MainActivity ?: return
+        if (isVideoTab) main.requestVideoPermission() else main.requestAudioPermission()
+    }
+
+    /** Shows the empty state, or a permission prompt when we can't see this tab's files. */
     protected fun showEmpty(empty: Boolean) {
-        val granted = (activity as? MainActivity)?.hasMediaPermission() ?: true
+        val main = activity as? MainActivity
+        val granted = main == null || (if (isVideoTab) main.hasVideoPermission() else main.hasAudioPermission())
+        val limited = isVideoTab && main?.hasLimitedVideoAccess() == true
         b.emptyView.isVisible = empty || !granted
         b.btnGrant.isVisible = !granted
-        b.emptyText.setText(if (granted) R.string.empty_list else R.string.permission_needed)
+        when {
+            granted -> b.emptyText.setText(R.string.empty_list)
+            limited -> {
+                b.emptyText.setText(R.string.limited_video_access)
+                b.btnGrant.setText(R.string.allow_all_videos)
+            }
+            else -> {
+                b.emptyText.setText(R.string.permission_needed)
+                b.btnGrant.setText(R.string.grant)
+            }
+        }
     }
 
     protected fun matches(vararg fields: String) =

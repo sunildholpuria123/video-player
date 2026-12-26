@@ -35,4 +35,10 @@
     <string name="playing_from">Playing from</string>
     <string name="up_next">Up next</string>
     <string name="speed_short">Speed</string>
+    <string name="duplicates">Duplicates</string>
+    <string name="no_duplicates">No duplicate files found.\nFiles count as duplicates when their titles match, ignoring copy marks like “(1)” or “- Copy”.</string>
+    <string name="keep">Keep</string>
+    <string name="limited_video_access">Power Player can only see the videos you picked, because access is set to “limited”.
+Allow all videos to see your whole library.</string>
+    <string name="allow_all_videos">Allow all videos</string>
 </resources>

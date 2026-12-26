@@ -73,6 +73,11 @@ class SettingsFragment : Fragment() {
             ))
             value("Double-tap skip", listOf("5 s", "10 s", "30 s"), { prefs.doubleTapSkip }) { prefs.doubleTapSkip = it }
         }
+        section("Storage") {
+            action("Find duplicate files") {
+                startActivity(android.content.Intent(requireContext(), com.powerplayer.app.ui.DuplicatesActivity::class.java))
+            }
+        }
         section("Appearance") {
             value("Theme", listOf("Dark", "Pure black"), { if (prefs.pureBlack) 1 else 0 }) {
                 prefs.pureBlack = it == 1; requireActivity().recreate()
@@ -185,6 +190,19 @@ class SettingsFragment : Fragment() {
                     }.show()
             }
         }
+    }
+
+    /** A row that opens another screen. */
+    private fun Card.action(text: String, onClick: () -> Unit) {
+        row({
+            label(text)
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_chevron_down)
+                rotation = -90f
+                imageTintList = context.getColorStateList(R.color.muted)
+                layoutParams = LinearLayout.LayoutParams((18 * dp).toInt(), (18 * dp).toInt())
+            })
+        }, onClick)
     }
 
     private fun Card.chips(text: String, items: List<Triple<String, () -> Boolean, (Boolean) -> Unit>>) {

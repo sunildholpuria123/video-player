@@ -20,6 +20,8 @@ class VideosFragment : LibraryFragment() {
 
     private val sortNames = listOf("Recent", "Name", "Size", "Duration", "Folder")
 
+    override val isVideoTab = true
+
     override fun setup() {
         b.title.setText(R.string.videos)
         b.btnExtra.setOnClickListener { (activity as? MainActivity)?.showTab(R.id.nav_streams) }

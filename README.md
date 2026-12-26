@@ -9,6 +9,7 @@ A video and music player for Android, written in Kotlin. Playback uses **libVLC 
 ## Features
 
 - **Video library**: folder chips, Continue watching, sort, search, long-press multi-select (share, details, delete)
+- **Duplicate finder** (Settings › Storage): groups files whose titles match, ignoring copy marks like “(1)” or “- Copy”, keeps the best-quality copy and deletes the rest
 - **Video player**: swipe for brightness / volume (boost to 200%) / seek, double-tap skip, pinch to zoom, lock, rotate, picture-in-picture, aspect modes, speed 0.25×–4×
 - **Tracks panel**: audio track, subtitle track, load external subtitles (SRT, ASS, VTT…), audio and subtitle delay
 - **Music**: songs, albums, artists, folders, playlists and favourites; background playback with a notification and lock-screen controls; equalizer presets, sleep timer, shuffle/repeat
@@ -27,6 +28,17 @@ A video and music player for Android, written in Kotlin. Playback uses **libVLC 
 ```
 
 APKs are split per CPU type in `app/build/outputs/apk/debug/` (use `arm64-v8a` for most phones).
+
+## Testing interruptions
+
+`focustest/` is a small helper app (not shipped) that grabs audio focus like a phone call, a
+notification sound or another music app, so background playback can be checked from a computer:
+
+```
+adb install focustest/build/outputs/apk/debug/focustest-debug.apk
+adb shell am start -n com.powerplayer.focustest/.FocusActivity --es mode call --ei seconds 10
+# mode: call (pause, then resume) · duck (lower volume) · music (pause and stay paused)
+```
 
 ## Licences
 

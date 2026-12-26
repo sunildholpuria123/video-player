@@ -95,20 +95,61 @@ class AudioPlaybackService : Service() {
     }
     private var noisyRegistered = false
 
+    /**
+     * Calls, alarms and navigation prompts take audio focus for a while (TRANSIENT): we pause and
+     * resume afterwards, staying a foreground service the whole time so Android doesn't kill us
+     * during a long call. Notification sounds only ask us to duck. Another player starting (LOSS)
+     * is treated like the user pressing pause.
+     */
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
-            AudioManager.AUDIOFOCUS_LOSS -> pause()
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                resumeOnFocusGain = false
+                pause()
+            }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (player.isPlaying) {
-                resumeOnFocusGain = true; player.pause()
+                resumeOnFocusGain = true
+                transientPause = true
+                player.pause()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> player.volume = 30
             AudioManager.AUDIOFOCUS_GAIN -> {
                 player.volume = 100
-                if (resumeOnFocusGain) { resumeOnFocusGain = false; player.play() }
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    player.play()
+                }
+                transientPause = false
             }
         }
     }
     private var resumeOnFocusGain = false
+    /** True while paused by a call/alarm, so we keep the foreground notification. */
+    private var transientPause = false
+
+    // CPU + Wi-Fi stay awake while playing with the screen off (libVLC decodes in our process).
+    private val wakeLock by lazy {
+        (getSystemService(POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "PowerPlayer:music")
+            .apply { setReferenceCounted(false) }
+    }
+    @Suppress("DEPRECATION")
+    private val wifiLock by lazy {
+        (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
+            .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "PowerPlayer:music")
+            .apply { setReferenceCounted(false) }
+    }
+
+    private fun holdLocks(hold: Boolean) {
+        if (hold) {
+            if (!wakeLock.isHeld) wakeLock.acquire(6 * 60 * 60 * 1000L) // safety cap: 6 h
+            val scheme = _state.value.item?.uri?.scheme
+            if (scheme != "content" && scheme != "file" && !wifiLock.isHeld) wifiLock.acquire()
+        } else {
+            if (wakeLock.isHeld) wakeLock.release()
+            if (wifiLock.isHeld) wifiLock.release()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -305,6 +346,8 @@ class AudioPlaybackService : Service() {
     }
 
     fun pause() {
+        transientPause = false
+        resumeOnFocusGain = false
         if (player.isPlaying) player.pause()
     }
 
@@ -371,18 +414,22 @@ class AudioPlaybackService : Service() {
         when (event.type) {
             MediaPlayer.Event.Playing -> {
                 registerNoisy(true)
+                holdLocks(true)
                 _state.value = _state.value.copy(isPlaying = true, error = null)
                 if (_state.value.quality.isEmpty()) readQuality()
                 updateSession()
             }
             MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
                 registerNoisy(false)
+                holdLocks(false)
                 _state.value = _state.value.copy(isPlaying = false)
                 saveCurrentPosition()
-                updateSession(userPaused = true)
+                updateSession(userPaused = !transientPause)
             }
             MediaPlayer.Event.TimeChanged -> {
                 _state.value = _state.value.copy(positionMs = event.timeChanged)
+                // Keep the reported position honest (it starts at 0 before libVLC knows the time).
+                if (android.os.SystemClock.elapsedRealtime() - lastStatePush > 5_000) pushPlaybackState()
             }
             MediaPlayer.Event.LengthChanged -> {
                 _state.value = _state.value.copy(lengthMs = event.lengthChanged)
@@ -453,6 +500,16 @@ class AudioPlaybackService : Service() {
                 .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artBitmap)
                 .build()
         )
+        pushPlaybackState()
+        showNotification(st, item, userPaused)
+    }
+
+    private var lastStatePush = 0L
+
+    /** Position/state for the lock screen, Bluetooth and Android Auto (they extrapolate from it). */
+    private fun pushPlaybackState() {
+        val st = _state.value
+        lastStatePush = android.os.SystemClock.elapsedRealtime()
         session.setPlaybackState(
             PlaybackStateCompat.Builder()
                 .setActions(
@@ -464,32 +521,40 @@ class AudioPlaybackService : Service() {
                 )
                 .setState(
                     if (st.isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED,
-                    player.time.coerceAtLeast(0), if (st.isPlaying) st.speed else 0f
+                    st.positionMs.coerceAtLeast(player.time).coerceAtLeast(0), if (st.isPlaying) st.speed else 0f
                 )
                 .build()
         )
-        showNotification(st, item, userPaused)
     }
 
     private fun ensureForeground() {
         if (isForeground) return
         val st = _state.value
         val item = st.item ?: MediaItem(0, android.net.Uri.EMPTY, getString(R.string.app_name), isVideo = false)
-        ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, buildNotification(st, item),
-            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-        )
-        isForeground = true
+        goForeground(buildNotification(st, item))
     }
 
-    private fun showNotification(st: AudioState, item: MediaItem, userPaused: Boolean) {
-        val notification = buildNotification(st, item)
-        if (st.isPlaying || (isForeground && !userPaused)) {
+    /**
+     * Android 12+ can refuse to promote a service to the foreground while the app is in the
+     * background. Never crash over it: fall back to a plain notification.
+     */
+    private fun goForeground(notification: Notification) {
+        try {
             ServiceCompat.startForeground(
                 this, NOTIFICATION_ID, notification,
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
             )
             isForeground = true
+        } catch (e: Exception) {
+            android.util.Log.w("PowerPlayer", "startForeground refused", e)
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun showNotification(st: AudioState, item: MediaItem, userPaused: Boolean) {
+        val notification = buildNotification(st, item)
+        if (st.isPlaying || (isForeground && !userPaused)) {
+            goForeground(notification)
         } else {
             // Paused: let the user swipe the notification away.
             if (isForeground) {
@@ -557,6 +622,7 @@ class AudioPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        holdLocks(false)
         running = false
         instance = null
         saveCurrentPosition()

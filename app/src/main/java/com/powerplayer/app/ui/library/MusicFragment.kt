@@ -43,6 +43,8 @@ class MusicFragment : LibraryFragment() {
         }
     }
 
+    override val isVideoTab = false
+
     override fun setup() {
         b.title.setText(R.string.audio)
         b.btnExtra.setImageResource(R.drawable.ic_more)
