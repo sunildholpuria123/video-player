@@ -1095,9 +1095,9 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             b.panel.setPadding(b.panel.paddingLeft, top0 + bars.top, b.panel.paddingRight + bars.right, bottom0 + bars.bottom)
             (b.toast.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin =
-                bars.top + (112 * resources.displayMetrics.density).toInt()
+                bars.top + (100 * resources.displayMetrics.density).toInt()
             (b.seekBox.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin =
-                bars.top + (112 * resources.displayMetrics.density).toInt()
+                bars.top + (100 * resources.displayMetrics.density).toInt()
             insets
         }
     }

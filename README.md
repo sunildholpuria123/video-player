@@ -1,10 +1,16 @@
 # Power Player
 
-A video and music player for Android, written in Kotlin. Playback uses **libVLC 3.7**, so it handles almost every format:
+A video and music player for Android, written in Kotlin. Video uses **ExoPlayer (Media3)** first and falls back to **libVLC 3.7** automatically, so it handles almost every format; music uses libVLC:
 
 - **Video:** MKV, MP4, AVI, MOV, WebM, FLV, WMV, TS/M2TS, RMVB, 3GP, VOB — H.264, HEVC, AV1, VP8/9, MPEG-2/4, DivX/Xvid
 - **Audio:** MP3, AAC, FLAC, ALAC, APE, OPUS, Vorbis, WMA, AC3/E-AC3, DTS, TrueHD, WAV
 - **Streams:** HTTP(S), HLS, DASH, RTSP, RTMP, UDP/RTP, MMS
+
+## Playback engines
+
+- **Auto (default):** common formats and streams (MP4, MKV, WebM, MOV, TS, HLS, DASH) play with ExoPlayer; AVI, WMV, FLV, RMVB, VOB, MPG and RTMP/RTSP/UDP/MMS streams go straight to VLC.
+- If ExoPlayer errors, or can't decode the sound or picture (e.g. DTS/AC3 audio), the video switches to VLC at the same position.
+- Settings › Playback engine: Auto / VLC / ExoPlayer. The player's More menu can switch the engine for the current video.
 
 ## Features
 

@@ -215,9 +215,12 @@ class ExoVideoEngine(private val context: Context) : VideoEngine {
 
     private fun label(format: Format, fallback: String): String {
         val lang = format.language?.takeIf { it != "und" }?.let { Locale.forLanguageTag(it).displayLanguage }
+        // Subtitles parsed during extraction report Media3's internal MIME; show the source codec.
+        val codec = (if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType)
+            ?.substringAfter('/')?.removePrefix("x-")?.uppercase()?.take(8)
         val extra = listOfNotNull(
             format.label,
-            format.sampleMimeType?.substringAfter('/')?.uppercase()?.take(8),
+            codec,
             format.channelCount.takeIf { it > 0 }?.let { "${it}ch" },
         ).joinToString(" · ")
         return listOfNotNull(lang ?: fallback, extra.ifBlank { null }).joinToString("  ")
