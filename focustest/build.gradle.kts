@@ -7,11 +7,12 @@ plugins {
 
 android {
     namespace = "com.powerplayer.focustest"
-    compileSdk = 36
+    compileSdk = 37
+    buildToolsVersion = "36.0.0"
     defaultConfig {
         applicationId = "com.powerplayer.focustest"
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "1"
     }

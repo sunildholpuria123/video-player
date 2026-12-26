@@ -127,6 +127,13 @@ class AudioPlaybackService : Service() {
     /** True while paused by a call/alarm, so we keep the foreground notification. */
     private var transientPause = false
 
+    /**
+     * True only after a real pause (user, notification, headset, end of queue). libVLC also
+     * reports Paused/Stopped while switching songs; those must NOT drop the foreground service,
+     * because Android 12+ won't let a background app get it back for the next song.
+     */
+    private var userPauseRequested = false
+
     // CPU + Wi-Fi stay awake while playing with the screen off (libVLC decodes in our process).
     private val wakeLock by lazy {
         (getSystemService(POWER_SERVICE) as android.os.PowerManager)
@@ -230,6 +237,7 @@ class AudioPlaybackService : Service() {
 
     private fun playCurrent() {
         val item = queue.getOrNull(currentIndex()) ?: return
+        userPauseRequested = false
         saveCurrentPosition()
         opened?.close()
         val media = try {
@@ -242,7 +250,9 @@ class AudioPlaybackService : Service() {
         player.media = media.media
         media.media.release()
         _state.value = _state.value.copy(item = item, positionMs = 0, lengthMs = item.durationMs, error = null, quality = "")
+        ensureForeground()
         if (requestFocus()) player.play()
+        else android.util.Log.w("PowerPlayer", "audio focus denied; not starting playback")
         player.rate = _state.value.speed
         val resume = prefs.position(item.uri.toString())
         // Resume only long tracks (audiobooks, podcasts), not songs.
@@ -341,11 +351,19 @@ class AudioPlaybackService : Service() {
     // ---------------------------------------------------------------- transport
 
     fun play() {
-        if (!player.hasMedia()) { playCurrent(); return }
+        userPauseRequested = false
+        // Android 17 only grants audio focus to visible apps or foreground services, so become a
+        // foreground service first (allowed here: play comes from the user, a notification or a
+        // media button).
+        ensureForeground()
+        if (!player.hasMedia() || player.playerState == org.videolan.libvlc.interfaces.IMedia.State.Ended) {
+            playCurrent(); return
+        }
         if (requestFocus()) player.play()
     }
 
     fun pause() {
+        userPauseRequested = true
         transientPause = false
         resumeOnFocusGain = false
         if (player.isPlaying) player.pause()
@@ -424,7 +442,7 @@ class AudioPlaybackService : Service() {
                 holdLocks(false)
                 _state.value = _state.value.copy(isPlaying = false)
                 saveCurrentPosition()
-                updateSession(userPaused = !transientPause)
+                updateSession(userPaused = userPauseRequested && !transientPause)
             }
             MediaPlayer.Event.TimeChanged -> {
                 _state.value = _state.value.copy(positionMs = event.timeChanged)

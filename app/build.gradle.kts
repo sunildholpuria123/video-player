@@ -8,14 +8,15 @@ plugins {
 
 android {
     namespace = "com.powerplayer.app"
-    compileSdk = 36
+    compileSdk = 37
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.powerplayer.app"
         minSdk = 24
-        targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 37
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // libVLC ships native libs for every ABI; split APKs keep each download small.
