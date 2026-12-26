@@ -99,6 +99,11 @@ class PlayerPrefs(context: Context) {
 
     val skipMs: Long get() = when (doubleTapSkip) { 0 -> 5_000L; 2 -> 30_000L; else -> 10_000L }
 
+    /** 0 = Auto (ExoPlayer, VLC fallback), 1 = VLC only, 2 = ExoPlayer only */
+    var playbackEngine: Int
+        get() = prefs.getInt("playback_engine", 0)
+        set(v) = prefs.edit().putInt("playback_engine", v).apply()
+
     var pureBlack: Boolean
         get() = prefs.getBoolean("pure_black", false)
         set(v) = prefs.edit().putBoolean("pure_black", v).apply()

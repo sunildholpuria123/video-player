@@ -48,6 +48,7 @@ class SettingsFragment : Fragment() {
         while (b.content.childCount > 1) b.content.removeViewAt(1)
 
         section("Playback") {
+            value("Playback engine", listOf("Auto", "VLC", "ExoPlayer"), { prefs.playbackEngine }) { prefs.playbackEngine = it }
             toggle("Hardware decoding", { prefs.hardwareDecoding }) { prefs.hardwareDecoding = it }
             toggle("Resume where I left off", { prefs.resumeEnabled }) { prefs.resumeEnabled = it }
             toggle("Play in background", { prefs.playInBackground }) { prefs.playInBackground = it }

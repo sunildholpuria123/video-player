@@ -8,8 +8,9 @@
     android:background="@color/black"
     android:keepScreenOn="true">
 
-    <org.videolan.libvlc.util.VLCVideoLayout
-        android:id="@+id/videoLayout"
+    <!-- The active engine (ExoPlayer or VLC) puts its video views in here -->
+    <FrameLayout
+        android:id="@+id/videoContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 

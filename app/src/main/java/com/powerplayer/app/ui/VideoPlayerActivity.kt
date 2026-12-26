@@ -47,15 +47,15 @@ import com.powerplayer.app.databinding.ActivityVideoPlayerBinding
 import com.powerplayer.app.databinding.RowOptionBinding
 import com.powerplayer.app.player.AudioPlaybackService
 import com.powerplayer.app.player.BackgroundVideoService
-import com.powerplayer.app.player.OpenedMedia
+import com.powerplayer.app.player.video.EnginePicker
+import com.powerplayer.app.player.video.ExoVideoEngine
+import com.powerplayer.app.player.video.VideoEngine
+import com.powerplayer.app.player.video.VlcVideoEngine
 import com.powerplayer.app.player.PlaylistHolder
-import com.powerplayer.app.player.VlcEngine
 import com.powerplayer.app.util.Format
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.interfaces.IMedia
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -63,16 +63,22 @@ import kotlin.math.abs
 class VideoPlayerActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityVideoPlayerBinding
-    private lateinit var player: MediaPlayer
+    /** Active engine: ExoPlayer first, VLC as fallback (see [EnginePicker]). */
+    private var engine: VideoEngine? = null
+    private val isPlaying get() = engine?.isPlaying == true
+    private var position: Long
+        get() = engine?.time ?: 0L
+        set(v) { engine?.time = v }
+    private val length get() = engine?.length ?: 0L
+    /** True once this video already switched engines, so we don't bounce back and forth. */
+    private var fellBack = false
     private lateinit var prefs: PlayerPrefs
     private lateinit var audioManager: AudioManager
     private val handler = Handler(Looper.getMainLooper())
 
     private var playlist: List<MediaItem> = emptyList()
     private var index = 0
-    private var opened: OpenedMedia? = null
     private var hwDecoding = true
-    private var triedSoftwareFallback = false
 
     private var controlsVisible = true
     private var locked = false
@@ -87,14 +93,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var videoCodec = ""
     private var focusRequest: AudioFocusRequestCompat? = null
 
-    private val aspectModes = listOf(
-        MediaPlayer.ScaleType.SURFACE_BEST_FIT to "Fit",
-        MediaPlayer.ScaleType.SURFACE_FIT_SCREEN to "Crop",
-        MediaPlayer.ScaleType.SURFACE_FILL to "Stretch",
-        MediaPlayer.ScaleType.SURFACE_16_9 to "16:9",
-        MediaPlayer.ScaleType.SURFACE_4_3 to "4:3",
-        MediaPlayer.ScaleType.SURFACE_ORIGINAL to "100%",
-    )
+    private val aspectModes: List<String> get() = engine?.aspectModes ?: listOf("Fit")
     private var aspectIndex = 0
     private val speeds = floatArrayOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f)
 
@@ -127,14 +126,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         prefs = PlayerPrefs(this)
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         hwDecoding = prefs.hardwareDecoding
-        aspectIndex = prefs.aspectIndex.coerceIn(aspectModes.indices)
+        aspectIndex = prefs.aspectIndex.coerceAtLeast(0)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemUi()
-
-        player = MediaPlayer(VlcEngine.get(this))
-        player.setEventListener(::onPlayerEvent)
-        player.videoScale = aspectModes[aspectIndex].first
 
         b.volumeBar.max = 200f
         b.volumeBar.normalMax = 100f
@@ -202,10 +197,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!player.vlcVout.areViewsAttached()) {
-            player.attachViews(b.videoLayout, null, true, USE_TEXTURE_VIEW)
-        }
-        player.videoScale = aspectModes[aspectIndex].first
+        engine?.let { if (!it.isAttached) it.attach(b.videoContainer) }
     }
 
     override fun onResume() {
@@ -242,7 +234,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 inBackground = true
                 BackgroundVideoService.controller = backgroundController
                 if (!wasRunning) BackgroundVideoService.update(this)
-            } else player.pause()
+            } else engine?.pause()
             saveProgress()
         }
     }
@@ -250,25 +242,25 @@ class VideoPlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         saveProgress()
-        if (!inBackground && !isInPip()) player.pause()
-        player.detachViews()
+        if (!inBackground && !isInPip()) engine?.pause()
+        engine?.detach()
     }
 
     /** Settings › "Play in background": the sound keeps going when you leave the player. */
     private fun keepPlayingInBackground() =
-        prefs.playInBackground && !isFinishing && (player.isPlaying || resumeOnFocusGain || inBackground)
+        prefs.playInBackground && !isFinishing && (isPlaying || resumeOnFocusGain || inBackground)
 
     /** True while the sound plays on after leaving the player (BackgroundVideoService running). */
     private var inBackground = false
 
     private val backgroundController = object : BackgroundVideoService.Controller {
-        override val isPlaying get() = player.isPlaying
+        override val isPlaying get() = this@VideoPlayerActivity.isPlaying
         override val title get() = playlist.getOrNull(index)?.title ?: getString(R.string.app_name)
         override fun togglePlay() {
             handler.post { this@VideoPlayerActivity.togglePlay() }
         }
         override fun stopFromNotification() {
-            handler.post { player.pause(); saveProgress(); finish() }
+            handler.post { engine?.pause(); saveProgress(); finish() }
         }
     }
 
@@ -277,30 +269,41 @@ class VideoPlayerActivity : AppCompatActivity() {
         handler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(pipReceiver) }
         abandonFocus()
-        player.setEventListener(null)
-        player.stop()
-        player.release()
-        opened?.close()
+        engine?.release()
+        engine = null
         super.onDestroy()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Home while a video plays -> keep watching in a floating window (Android 12+ does this itself).
-        if (prefs.autoPip && player.isPlaying && Build.VERSION.SDK_INT in 26..30) enterPip()
+        if (prefs.autoPip && isPlaying && Build.VERSION.SDK_INT in 26..30) enterPip()
     }
 
     // ------------------------------------------------------------------ loading
 
     private fun loadCurrent() {
         val item = playlist.getOrNull(index) ?: return
-        triedSoftwareFallback = false
+        fellBack = false
         openMedia(item, resume = prefs.resumeEnabled)
     }
 
-    private fun openMedia(item: MediaItem, resume: Boolean, startAt: Long = -1) {
-        player.stop()
-        opened?.close()
+    /** Creates (or reuses) the engine of the wanted kind and puts its views on screen. */
+    private fun useEngine(kind: VideoEngine.Kind): VideoEngine {
+        engine?.takeIf { it.kind == kind }?.let { return it }
+        engine?.release()
+        val e = if (kind == VideoEngine.Kind.EXO) ExoVideoEngine(this) else VlcVideoEngine(this)
+        e.listener = engineListener
+        engine = e
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) e.attach(b.videoContainer)
+        aspectIndex = aspectIndex.coerceIn(e.aspectModes.indices)
+        e.setAspectMode(aspectIndex)
+        b.btnAspect.text = e.aspectModes[aspectIndex]
+        return e
+    }
+
+    private fun openMedia(item: MediaItem, resume: Boolean, startAt: Long = -1, forceKind: VideoEngine.Kind? = null) {
+        engine?.pause()
         b.title.text = item.title
         b.btnPrev.alpha = if (index > 0) 1f else 0.35f
         b.btnNext.alpha = if (index < playlist.lastIndex) 1f else 0.35f
@@ -308,62 +311,96 @@ class VideoPlayerActivity : AppCompatActivity() {
         b.position.text = Format.time(0)
         b.duration.text = Format.time(item.durationMs)
         videoWidth = item.width; videoHeight = item.height; videoCodec = ""
-        renderBadges()
         // Turn the screen BEFORE the video surface is created: rotating afterwards made hardware
         // decoders draw stretched, blurry or green frames.
         val rotating = applyOrientationFor(item.width, item.height)
 
-        val media = try {
-            VlcEngine.open(this, item.uri, hwDecoding)
-        } catch (e: Exception) {
-            showToast("${getString(R.string.playback_error)}: ${e.message}")
-            return
-        }
-        opened = media
-
-        // Settings › Subtitles
-        val subScale = when (prefs.subtitleSize) { 0 -> 75; 2 -> 140; else -> 100 }
-        media.media.addOption(":sub-text-scale=$subScale")
-        com.powerplayer.app.ui.library.SettingsFragment.SUB_LANGUAGES.getOrNull(prefs.subtitleLanguage)?.let {
-            media.media.addOption(":sub-language=${it.second}")
-        }
-        subtitlesChosen = false
-
+        val e = useEngine(forceKind ?: EnginePicker.pick(item, prefs.playbackEngine))
+        renderBadges()
+        val languages = com.powerplayer.app.ui.library.SettingsFragment.SUB_LANGUAGES
+            .getOrNull(prefs.subtitleLanguage)?.second?.split(',').orEmpty()
+        val options = VideoEngine.OpenOptions(
+            hardwareDecoding = hwDecoding,
+            subtitleScale = when (prefs.subtitleSize) { 0 -> 75; 2 -> 140; else -> 100 },
+            subtitleLanguages = languages,
+            subtitlesOn = prefs.subtitlesAuto,
+            equalizerPreset = prefs.eqPreset,
+        )
         val resumeAt = if (startAt >= 0) startAt else if (resume) prefs.position(key(item)) else 0
-        if (resumeAt > 0) {
-            media.media.addOption(":start-time=${resumeAt / 1000.0}")
-            if (startAt < 0) showToast(getString(R.string.resume_from, Format.time(resumeAt)))
-        }
-        player.media = media.media
-        media.media.release()
+        if (resumeAt > 0 && startAt < 0) showToast(getString(R.string.resume_from, Format.time(resumeAt)))
+        e.open(item, resumeAt, options)
+        audioDelayMs = 0; subtitleDelayMs = 0
 
         startPending = true
         handler.removeCallbacks(startPlayback)
         if (rotating) handler.postDelayed(startPlayback, 900) // safety net if no rotation arrives
         else startPlayback.run()
-        player.setEqualizer(com.powerplayer.app.player.VlcEngine.equalizer(prefs.eqPreset))
         updatePipParams()
         showControls()
     }
 
-    /** Settings › "Turn on subtitles automatically": pick the preferred language, else the first track. */
-    private var subtitlesChosen = false
+    /** Switches this video to the other engine at the current position. */
+    private fun switchEngine(reason: String?) {
+        val item = playlist.getOrNull(index) ?: return
+        val other = if (engine?.kind == VideoEngine.Kind.EXO) VideoEngine.Kind.VLC else VideoEngine.Kind.EXO
+        val pos = position.coerceAtLeast(0)
+        openMedia(item, resume = false, startAt = pos, forceKind = other)
+        showToast(if (reason != null) "Switched to ${if (other == VideoEngine.Kind.VLC) "VLC" else "ExoPlayer"}: $reason"
+        else "Engine: ${if (other == VideoEngine.Kind.VLC) "VLC" else "ExoPlayer"}")
+    }
 
-    private fun applyDefaultSubtitles() {
-        if (subtitlesChosen) return
-        val tracks = player.spuTracks ?: return
-        val real = tracks.filter { it.id != -1 }
-        if (real.isEmpty()) return
-        subtitlesChosen = true
-        if (!prefs.subtitlesAuto) { player.setSpuTrack(-1); return }
-        if (player.spuTrack != -1) return
-        val codes = com.powerplayer.app.ui.library.SettingsFragment.SUB_LANGUAGES
-            .getOrNull(prefs.subtitleLanguage)?.second?.split(',').orEmpty()
-        val names = listOfNotNull(com.powerplayer.app.ui.library.SettingsFragment.SUB_LANGUAGES
-            .getOrNull(prefs.subtitleLanguage)?.first?.lowercase())
-        val pick = real.firstOrNull { t -> val n = t.name.lowercase(); codes.any { "[$it]" in n } || names.any { it in n } }
-            ?: real.first()
-        player.setSpuTrack(pick.id)
+    private val engineListener = object : VideoEngine.Listener {
+        override fun onPlayingChanged(playing: Boolean) {
+            if (playing) b.buffering.isVisible = false
+            b.btnPlay.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+            b.btnPlay.contentDescription = if (playing) "Pause" else "Play"
+            if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            updatePipParams()
+            if (inBackground) BackgroundVideoService.refresh()
+        }
+
+        override fun onBuffering(buffering: Boolean) {
+            b.buffering.isVisible = buffering
+        }
+
+        override fun onLength(ms: Long) {
+            b.seekBar.max = ms.toInt()
+            b.duration.text = Format.time(ms)
+        }
+
+        override fun onTime(ms: Long) {
+            if (!userSeeking) {
+                b.seekBar.progress = ms.toInt()
+                b.position.text = Format.time(ms)
+            }
+        }
+
+        override fun onVideoInfo(width: Int, height: Int, codec: String) {
+            videoWidth = width; videoHeight = height; videoCodec = codec
+            renderBadges()
+            applyOrientationFor(width, height)
+            updatePipParams()
+        }
+
+        override fun onTracksChanged() {
+            if (b.panelRoot.isVisible && b.panelTabs.isVisible && panelTab != Tab.SPEED) renderPanelTab()
+        }
+
+        override fun onEnded() {
+            playlist.getOrNull(index)?.let { prefs.savePosition(key(it), 0, 0) }
+            handler.post { if (repeatOne) loadCurrent() else playNext(auto = true) }
+        }
+
+        override fun onError(message: String, tryOtherEngine: Boolean) {
+            // Auto mode: ExoPlayer couldn't play it (or its sound/picture) -> VLC, same position.
+            if (tryOtherEngine && !fellBack && prefs.playbackEngine == 0) {
+                fellBack = true
+                switchEngine(message)
+                return
+            }
+            onPlaybackError(message)
+        }
     }
 
     private fun key(item: MediaItem) = item.uri.toString()
@@ -385,8 +422,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     private val startPlayback = Runnable {
         if (!startPending) return@Runnable
         startPending = false
-        if (requestFocus()) player.play()
-        player.rate = speed
+        if (requestFocus()) engine?.play()
+        engine?.rate = speed
     }
 
     /** After a rotation, give libVLC a fresh surface of the new size (keeps the picture sharp). */
@@ -396,32 +433,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (startPending) {
             // Rotation finished before playback began: start now, at the right size.
             handler.removeCallbacks(startPlayback)
-            b.videoLayout.post(startPlayback)
+            b.videoContainer.post(startPlayback)
             return
         }
-        b.videoLayout.post { refreshVideoSurface() }
-    }
-
-    private var lastSurfaceSize = 0L
-
-    private fun refreshVideoSurface() {
-        if (!player.vlcVout.areViewsAttached()) return
-        val size = (b.root.width.toLong() shl 32) or b.root.height.toLong()
-        if (size == lastSurfaceSize) return
-        lastSurfaceSize = size
-        player.detachViews()
-        player.attachViews(b.videoLayout, null, true, USE_TEXTURE_VIEW)
-        player.videoScale = aspectModes[aspectIndex].first
-        // A hardware decoder shows garbage on a new surface until the next keyframe (can be
-        // 10 s). Seeking to where we are makes it restart cleanly from the previous keyframe.
-        handler.postDelayed({
-            if (player.isSeekable && player.hasMedia()) player.time = player.time
-        }, 150)
+        b.videoContainer.post { engine?.onSurfaceSizeChanged() }
     }
 
     private fun saveProgress() {
         val item = playlist.getOrNull(index) ?: return
-        if (player.hasMedia() && player.length > 0) prefs.savePosition(key(item), player.time, player.length)
+        if (length > 0) prefs.savePosition(key(item), position, length)
     }
 
     private fun playNext(auto: Boolean = false) {
@@ -433,97 +453,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun playPrevious() {
-        if (player.time > 5_000 || index == 0) { player.time = 0; return }
+        if (position > 5_000 || index == 0) { position = 0; return }
         saveProgress(); index--; loadCurrent()
-    }
-
-    // ------------------------------------------------------------------ libVLC events
-
-    private fun onPlayerEvent(event: MediaPlayer.Event) {
-        when (event.type) {
-            MediaPlayer.Event.Buffering -> b.buffering.isVisible = event.buffering < 100f
-            MediaPlayer.Event.Playing -> {
-                b.buffering.isVisible = false
-                b.btnPlay.setImageResource(R.drawable.ic_pause)
-                b.btnPlay.contentDescription = "Pause"
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                updatePipParams()
-                if (inBackground) BackgroundVideoService.refresh()
-            }
-            MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> {
-                b.btnPlay.setImageResource(R.drawable.ic_play)
-                b.btnPlay.contentDescription = "Play"
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                updatePipParams()
-                if (inBackground) BackgroundVideoService.refresh()
-            }
-            MediaPlayer.Event.LengthChanged -> {
-                b.seekBar.max = event.lengthChanged.toInt()
-                b.duration.text = Format.time(event.lengthChanged)
-            }
-            MediaPlayer.Event.TimeChanged -> {
-                if (!userSeeking) {
-                    b.seekBar.progress = event.timeChanged.toInt()
-                    b.position.text = Format.time(event.timeChanged)
-                }
-                // Adaptive streams change resolution while playing: refresh the badge now and then.
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (now - lastTrackCheck > 4_000) { lastTrackCheck = now; refreshVideoInfo() }
-            }
-            MediaPlayer.Event.Vout -> if (event.voutCount > 0) onVideoOutput()
-            MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESSelected -> handler.postDelayed({ applyDefaultSubtitles() }, 300)
-            MediaPlayer.Event.EndReached -> {
-                playlist.getOrNull(index)?.let { prefs.savePosition(key(it), 0, 0) }
-                handler.post { if (repeatOne) loadCurrent() else playNext(auto = true) }
-            }
-            MediaPlayer.Event.EncounteredError -> handler.post { onPlaybackError() }
-        }
-    }
-
-    private var lastTrackCheck = 0L
-
-    private fun refreshVideoInfo() {
-        val track = player.currentVideoTrack ?: return
-        if (track.width == videoWidth && track.height == videoHeight && videoCodec.isNotEmpty()) return
-        if (track.width > 0 && track.height > 0) {
-            videoWidth = track.width; videoHeight = track.height
-            videoCodec = codecName(track.codec)
-            renderBadges()
-        }
-    }
-
-    private fun onVideoOutput() {
-        val track = player.currentVideoTrack ?: return
-        var w = track.width
-        var h = track.height
-        if (track.orientation == IMedia.VideoTrack.Orientation.LeftBottom ||
-            track.orientation == IMedia.VideoTrack.Orientation.RightTop
-        ) { val t = w; w = h; h = t }
-        if (track.sarDen > 0 && track.sarNum > 0) w = w * track.sarNum / track.sarDen
-        videoWidth = w; videoHeight = h
-        videoCodec = codecName(track.codec)
-        renderBadges()
-        applyOrientationFor(w, h)
-        updatePipParams()
-    }
-
-    /** libVLC reports either a FourCC ("h264") or a description ("H264 - MPEG-4 AVC (part 10)"). */
-    private fun codecName(raw: String?): String {
-        val c = raw?.trim()?.lowercase().orEmpty()
-        return when {
-            c.isEmpty() -> ""
-            "hevc" in c || "h265" in c || c == "hvc1" || c == "hev1" -> "HEVC"
-            "h264" in c || "avc" in c || c == "x264" -> "H.264"
-            "av1" in c || c == "av01" -> "AV1"
-            "vp9" in c || c == "vp90" || c == "vp09" -> "VP9"
-            "vp8" in c || c == "vp80" -> "VP8"
-            "mpeg-4" in c || c == "mp4v" || "xvid" in c || "divx" in c -> "MPEG-4"
-            "mpeg-2" in c || "mpeg-1/2" in c || c == "mpgv" -> "MPEG-2"
-            "wmv" in c || "vc-1" in c || c == "wvc1" -> "WMV"
-            "theora" in c -> "Theora"
-            "real" in c -> "RealVideo"
-            else -> raw!!.substringBefore(" - ").trim().uppercase().take(8)
-        }
     }
 
     private fun renderBadges() {
@@ -539,7 +470,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
         if (videoCodec.isNotEmpty()) badges += videoCodec
         playlist.getOrNull(index)?.format?.takeIf { it.isNotEmpty() && it != videoCodec }?.let { badges += it }
-        badges += if (hwDecoding) "HW" else "SW"
+        engine?.let { badges += it.kind.label; badges += if (it.decoderLabel == "Hardware") "HW" else "SW" }
         b.badges.removeAllViews()
         val dp = resources.displayMetrics.density
         badges.forEach { text ->
@@ -551,23 +482,16 @@ class VideoPlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun onPlaybackError() {
+    private fun onPlaybackError(message: String) {
         val item = playlist.getOrNull(index) ?: return
-        // Some hardware decoders choke on exotic streams; retry once with pure software decoding.
-        if (hwDecoding && !triedSoftwareFallback) {
-            triedSoftwareFallback = true
-            hwDecoding = false
-            showToast("Switched to software decoding")
-            openMedia(item, resume = false, startAt = player.time.coerceAtLeast(0))
-            return
-        }
         b.buffering.isVisible = false
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.playback_error)
-            .setMessage(item.title)
+            .setMessage("${item.title}\n\n$message")
             .setPositiveButton(if (index < playlist.lastIndex) "Next" else "Close") { _, _ ->
                 if (index < playlist.lastIndex) playNext() else finish()
             }
+            .setNeutralButton("Try ${if (engine?.kind == VideoEngine.Kind.EXO) "VLC" else "ExoPlayer"}") { _, _ -> switchEngine(null) }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
@@ -592,7 +516,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         b.btnSync.setOnClickListener { openPanel(Tab.AUDIO) }
         b.btnMore.setOnClickListener { openMorePanel() }
         b.btnAspect.setOnClickListener { cycleAspect() }
-        b.btnAspect.text = aspectModes[aspectIndex].second
+        b.btnAspect.text = aspectModes.getOrElse(aspectIndex) { "Fit" }
         b.btnPip.isVisible = Build.VERSION.SDK_INT >= 26 &&
             packageManager.hasSystemFeature("android.software.picture_in_picture")
         b.btnPip.setOnClickListener { enterPip() }
@@ -616,7 +540,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             }
             override fun onStopTrackingTouch(sb: SeekBar) {
                 userSeeking = false
-                player.time = sb.progress.toLong()
+                position = sb.progress.toLong()
                 showControls()
             }
         })
@@ -624,15 +548,16 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun togglePlay() {
         resumeOnFocusGain = false
-        if (player.isPlaying) player.pause()
-        else if (player.playerState == IMedia.State.Ended) loadCurrent()
-        else if (requestFocus()) player.play()
+        val e = engine ?: return
+        if (e.isPlaying) e.pause()
+        else if (e.isEnded) loadCurrent()
+        else if (requestFocus()) e.play()
     }
 
     private fun seekBy(deltaMs: Long) {
-        val len = player.length
-        val target = (player.time + deltaMs).let { if (len > 0) it.coerceIn(0, len) else it.coerceAtLeast(0) }
-        player.time = target
+        val len = length
+        val target = (position + deltaMs).let { if (len > 0) it.coerceIn(0, len) else it.coerceAtLeast(0) }
+        position = target
         b.seekBar.progress = target.toInt()
         b.position.text = Format.time(target)
     }
@@ -682,16 +607,17 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun applyAspect() {
-        player.videoScale = aspectModes[aspectIndex].first
+        aspectIndex = aspectIndex.coerceIn(aspectModes.indices)
+        engine?.setAspectMode(aspectIndex)
         prefs.aspectIndex = aspectIndex
-        b.btnAspect.text = aspectModes[aspectIndex].second
-        showToast(aspectModes[aspectIndex].second)
+        b.btnAspect.text = aspectModes[aspectIndex]
+        showToast(aspectModes[aspectIndex])
         showControls()
     }
 
     private fun setSpeed(s: Float) {
         speed = s
-        player.rate = s
+        engine?.rate = s
         b.btnSpeed.text = String.format(Locale.US, "%.2g×", s)
     }
 
@@ -775,37 +701,31 @@ class VideoPlayerActivity : AppCompatActivity() {
         b.panelContent.removeAllViews()
         when (panelTab) {
             Tab.AUDIO -> {
-                val tracks = player.audioTracks ?: emptyArray()
+                val e = engine
+                val tracks = e?.audioTracks().orEmpty()
                 if (tracks.isEmpty()) addOption("No audio tracks") {}
                 tracks.forEach { t ->
-                    val name = if (t.id == -1) "Off" else t.name.ifBlank { "Track ${t.id}" }
-                    addOption(name, selected = t.id == player.audioTrack) {
-                        player.setAudioTrack(t.id); renderPanelTab()
-                    }
+                    addOption(t.name, selected = t.selected) { e?.selectAudioTrack(t.id); handler.postDelayed({ renderPanelTab() }, 200) }
                 }
-                setFooter("Audio delay", audioDelayMs) { d ->
+                if (e?.supportsDelays == true) setFooter("Audio delay", audioDelayMs) { d ->
                     audioDelayMs = (audioDelayMs + d).coerceIn(-10_000, 10_000)
-                    player.audioDelay = audioDelayMs * 1000
+                    e.audioDelayMs = audioDelayMs
                     renderPanelTab()
-                }
+                } else setFooter(null)
             }
             Tab.SUBTITLES -> {
-                val tracks = player.spuTracks ?: emptyArray()
-                if (tracks.isEmpty()) addOption("Off", selected = true) {}
-                tracks.forEach { t ->
-                    val name = if (t.id == -1) "Off" else t.name.ifBlank { "Track ${t.id}" }
-                    addOption(name, selected = t.id == player.spuTrack) {
-                        player.setSpuTrack(t.id); renderPanelTab()
-                    }
+                val e = engine
+                e?.subtitleTracks().orEmpty().forEach { t ->
+                    addOption(t.name, selected = t.selected) { e?.selectSubtitleTrack(t.id); handler.postDelayed({ renderPanelTab() }, 200) }
                 }
                 addOption("Load subtitle file (SRT, ASS, VTT…)", iconRes = R.drawable.ic_plus) {
                     pickSubtitle.launch(arrayOf("*/*"))
                 }
-                setFooter("Subtitle delay", subtitleDelayMs) { d ->
+                if (e?.supportsDelays == true) setFooter("Subtitle delay", subtitleDelayMs) { d ->
                     subtitleDelayMs = (subtitleDelayMs + d).coerceIn(-30_000, 30_000)
-                    player.spuDelay = subtitleDelayMs * 1000
+                    e.subtitleDelayMs = subtitleDelayMs
                     renderPanelTab()
-                }
+                } else setFooter(null)
             }
             Tab.SPEED -> {
                 speeds.forEach { s ->
@@ -825,8 +745,15 @@ class VideoPlayerActivity : AppCompatActivity() {
         b.panelTitle.text = "More"
         b.panelContent.removeAllViews()
         setFooter(null)
-        addOption("Decoder", if (hwDecoding) "Hardware" else "Software") { switchDecoder(); openMorePanel() }
-        addOption("Aspect ratio", aspectModes[aspectIndex].second) { cycleAspect(); openMorePanel() }
+        val kind = engine?.kind
+        addOption("Playback engine", if (kind == VideoEngine.Kind.EXO) "ExoPlayer" else "VLC") {
+            fellBack = true
+            switchEngine(null); closePanel()
+        }
+        if (kind == VideoEngine.Kind.VLC) {
+            addOption("Decoder", if (hwDecoding) "Hardware" else "Software") { switchDecoder(); openMorePanel() }
+        }
+        addOption("Aspect ratio", aspectModes.getOrElse(aspectIndex) { "Fit" }) { cycleAspect(); openMorePanel() }
         addOption("Repeat this video", if (repeatOne) "On" else "Off") { repeatOne = !repeatOne; openMorePanel() }
         addOption("Media info") { showMediaInfo() }
     }
@@ -843,9 +770,14 @@ class VideoPlayerActivity : AppCompatActivity() {
                     out
                 }.getOrNull()
             }
-            if (file != null && player.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(file), true)) {
+            if (file != null && engine?.addSubtitle(file) == true) {
                 showToast("Subtitle loaded")
                 handler.postDelayed({ if (b.panelRoot.isVisible && panelTab == Tab.SUBTITLES) renderPanelTab() }, 600)
+            } else if (file != null && engine?.kind == VideoEngine.Kind.EXO) {
+                // ExoPlayer reads SRT/VTT/ASS/TTML; other formats (SUB, SMI, TXT...) need VLC.
+                fellBack = true
+                switchEngine("subtitle format")
+                handler.postDelayed({ engine?.addSubtitle(file) }, 1_200)
             } else showToast("Could not load subtitle")
         }
     }
@@ -853,34 +785,20 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun switchDecoder() {
         hwDecoding = !hwDecoding
         prefs.hardwareDecoding = hwDecoding
-        triedSoftwareFallback = true
         val item = playlist.getOrNull(index) ?: return
-        openMedia(item, resume = false, startAt = player.time.coerceAtLeast(0))
+        openMedia(item, resume = false, startAt = position.coerceAtLeast(0), forceKind = VideoEngine.Kind.VLC)
         showToast(if (hwDecoding) "Hardware decoding" else "Software decoding")
     }
 
     private fun showMediaInfo() {
         b.panelTitle.text = "Media info"
         b.panelContent.removeAllViews()
-        val media = player.media
         val sb = StringBuilder()
         sb.append(playlist.getOrNull(index)?.title).append("\n\n")
-        sb.append("Duration  ").append(Format.time(player.length)).append('\n')
-        sb.append("Decoder  ").append(if (hwDecoding) "Hardware" else "Software").append("\n\n")
-        if (media != null) {
-            for (i in 0 until media.trackCount) {
-                when (val t = media.getTrack(i)) {
-                    is IMedia.VideoTrack -> sb.append("Video  ${codecName(t.codec)}  ${t.width}×${t.height}")
-                        .append(if (t.frameRateDen > 0) String.format(Locale.US, "  %.2f fps", t.frameRateNum.toFloat() / t.frameRateDen) else "")
-                        .append('\n')
-                    is IMedia.AudioTrack -> sb.append("Audio  ${t.codec.trim().uppercase()}  ${t.rate} Hz  ${t.channels} ch")
-                        .append(t.language?.let { "  [$it]" } ?: "").append('\n')
-                    is IMedia.SubtitleTrack -> sb.append("Subtitle  ${t.codec.trim().uppercase()}")
-                        .append(t.language?.let { "  [$it]" } ?: "").append('\n')
-                }
-            }
-            media.release()
-        }
+        sb.append("Engine  ").append(if (engine?.kind == VideoEngine.Kind.EXO) "ExoPlayer" else "VLC").append('\n')
+        sb.append("Duration  ").append(Format.time(length)).append('\n')
+        sb.append("Decoder  ").append(engine?.decoderLabel ?: "-").append("\n\n")
+        sb.append(engine?.mediaInfo().orEmpty())
         b.panelContent.addView(TextView(this).apply {
             text = sb.toString()
             setTextColor(getColor(R.color.text_soft))
@@ -950,7 +868,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 }
                 when (swipe) {
                     Swipe.SEEK -> {
-                        val len = player.length
+                        val len = length
                         if (len <= 0) return true
                         // Full screen width ≈ 2 minutes, scaled down for short clips.
                         val range = minOf(120_000L, len)
@@ -973,10 +891,10 @@ class VideoPlayerActivity : AppCompatActivity() {
                         val percent = (startVolumePercent - totalDy / (b.root.height * 0.6f) * 100).toInt().coerceIn(0, cap)
                         if (percent <= 100) {
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, percent * maxVolume / 100, 0)
-                            player.volume = 100
+                            engine?.volume = 100
                         } else {
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxVolume, 0)
-                            player.volume = percent
+                            engine?.volume = percent
                         }
                         b.volumeBox.isVisible = true
                         b.volumeBar.max = cap.toFloat()
@@ -994,9 +912,7 @@ class VideoPlayerActivity : AppCompatActivity() {
             override fun onScaleEnd(d: ScaleGestureDetector) {
                 if (locked) return
                 // Pinch out = fill screen (crop), pinch in = fit.
-                val target = if (d.scaleFactor > 1f) MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
-                else MediaPlayer.ScaleType.SURFACE_BEST_FIT
-                aspectIndex = aspectModes.indexOfFirst { it.first == target }
+                aspectIndex = if (d.scaleFactor > 1f) 1 else 0 // 1 = Crop, 0 = Fit (both engines)
                 applyAspect()
             }
         })
@@ -1008,16 +924,17 @@ class VideoPlayerActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     swipe = Swipe.NONE
                     startX = ev.x; startY = ev.y
-                    startTime = player.time
+                    startTime = position
                     startBrightness = window.attributes.screenBrightness.takeIf { it >= 0 }
                         ?: (android.provider.Settings.System.getInt(
                             contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128
                         ) / 255f)
                     val sys = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxVolume
-                    startVolumePercent = if (player.volume > 100) player.volume else sys
+                    val v = engine?.volume ?: 100
+                    startVolumePercent = if (v > 100) v else sys
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (swipe == Swipe.SEEK && player.length > 0) player.time = seekTarget
+                    if (swipe == Swipe.SEEK && length > 0) position = seekTarget
                     if (swipe != Swipe.NONE) {
                         handler.removeCallbacks(hideMeters)
                         handler.postDelayed(hideMeters, 500)
@@ -1066,12 +983,12 @@ class VideoPlayerActivity : AppCompatActivity() {
             builder.setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
         }
         builder.setActions(listOf(pipAction()))
-        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(prefs.autoPip && player.isPlaying)
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(prefs.autoPip && isPlaying)
         return builder.build()
     }
 
     private fun pipAction(): RemoteAction {
-        val playing = player.isPlaying
+        val playing = isPlaying
         val pi = PendingIntent.getBroadcast(
             this, 0, Intent(ACTION_PIP_TOGGLE).setPackage(packageName),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -1133,21 +1050,21 @@ class VideoPlayerActivity : AppCompatActivity() {
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 resumeOnFocusGain = false
-                player.pause()
+                engine?.pause()
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (player.isPlaying) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (isPlaying) {
                 resumeOnFocusGain = true
-                player.pause()
+                engine?.pause()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (duckedFrom < 0) {
-                duckedFrom = player.volume
-                player.volume = (duckedFrom * 0.3f).toInt().coerceAtLeast(10)
+                duckedFrom = engine?.volume ?: 100
+                engine?.volume = (duckedFrom * 0.3f).toInt().coerceAtLeast(10)
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                if (duckedFrom >= 0) { player.volume = duckedFrom; duckedFrom = -1 }
+                if (duckedFrom >= 0) { engine?.volume = duckedFrom; duckedFrom = -1 }
                 if (resumeOnFocusGain) {
                     resumeOnFocusGain = false
-                    player.play()
+                    engine?.play()
                 }
             }
         }
@@ -1194,9 +1111,6 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     companion object {
         private const val ACTION_PIP_TOGGLE = "com.powerplayer.PIP_TOGGLE"
-
-        /** SurfaceView is faster; flip to true if a device draws video above the controls. */
-        private const val USE_TEXTURE_VIEW = false
 
         fun start(context: Context, items: List<MediaItem>, index: Int) {
             PlaylistHolder.put(items, index)
