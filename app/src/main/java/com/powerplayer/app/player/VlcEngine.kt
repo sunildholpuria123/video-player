@@ -23,13 +23,15 @@ object VlcEngine {
             context.applicationContext,
             arrayListOf(
                 "--audio-time-stretch",          // keeps pitch when changing speed
-                "--avcodec-skiploopfilter=1",    // faster software decoding of HD H.264
                 "--avcodec-threads=0",           // use every CPU core for software decoding
+                // No forced chroma: hardware decoders render straight to the screen surface
+                // (sharp, smooth, low battery). Forcing RV32 broke that on many phones.
+                "--drop-late-frames",            // stay in sync instead of stuttering
+                "--skip-frames",
                 "--network-caching=1500",
                 "--file-caching=600",
                 "--subsdec-encoding=UTF-8",
                 "--freetype-rel-fontsize=16",
-                "--android-display-chroma=RV32",
                 "--http-reconnect",
                 "--quiet",
             )

@@ -144,6 +144,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         setupControls()
         setupGestures()
         setupPanel()
+        applySafeAreaPadding()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
@@ -170,11 +171,34 @@ class VideoPlayerActivity : AppCompatActivity() {
         } else {
             val uri = intent.data ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.let(Uri::parse)
             if (uri == null) { finish(); return }
-            playlist = listOf(MediaRepository.fromUri(this, uri, isVideo = true))
+            val item = MediaRepository.fromUri(this, uri, isVideo = true)
             index = 0
+            if (uri.scheme == "content" || uri.scheme == "file") {
+                // Opened from another app: read the picture size first so the screen can turn
+                // before playback starts (rotating after start garbles hardware-decoded video).
+                lifecycleScope.launch {
+                    val (w, h) = withContext(Dispatchers.IO) { probeVideoSize(uri) }
+                    playlist = listOf(item.copy(width = w, height = h))
+                    loadCurrent()
+                }
+                return
+            }
+            playlist = listOf(item)
         }
         loadCurrent()
     }
+
+    /** Displayed width/height of a local video (rotation metadata applied), or 0×0 if unknown. */
+    private fun probeVideoSize(uri: Uri): Pair<Int, Int> = runCatching {
+        val r = android.media.MediaMetadataRetriever()
+        try {
+            r.setDataSource(this, uri)
+            val w = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rot = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (rot == 90 || rot == 270) h to w else w to h
+        } finally { r.release() }
+    }.getOrDefault(0 to 0)
 
     override fun onStart() {
         super.onStart()
@@ -285,6 +309,9 @@ class VideoPlayerActivity : AppCompatActivity() {
         b.duration.text = Format.time(item.durationMs)
         videoWidth = item.width; videoHeight = item.height; videoCodec = ""
         renderBadges()
+        // Turn the screen BEFORE the video surface is created: rotating afterwards made hardware
+        // decoders draw stretched, blurry or green frames.
+        val rotating = applyOrientationFor(item.width, item.height)
 
         val media = try {
             VlcEngine.open(this, item.uri, hwDecoding)
@@ -310,8 +337,10 @@ class VideoPlayerActivity : AppCompatActivity() {
         player.media = media.media
         media.media.release()
 
-        if (requestFocus()) player.play()
-        player.rate = speed
+        startPending = true
+        handler.removeCallbacks(startPlayback)
+        if (rotating) handler.postDelayed(startPlayback, 900) // safety net if no rotation arrives
+        else startPlayback.run()
         player.setEqualizer(com.powerplayer.app.player.VlcEngine.equalizer(prefs.eqPreset))
         updatePipParams()
         showControls()
@@ -338,6 +367,57 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     private fun key(item: MediaItem) = item.uri.toString()
+
+    /** Requests the video's orientation; returns true if the screen still has to rotate. */
+    private fun applyOrientationFor(w: Int, h: Int): Boolean {
+        if (orientationLocked || locked || w <= 0 || h <= 0) return false
+        val portrait = h > w
+        val wanted = if (portrait) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (requestedOrientation != wanted) requestedOrientation = wanted
+        val current = resources.configuration.orientation
+        return if (portrait) current != Configuration.ORIENTATION_PORTRAIT
+        else current != Configuration.ORIENTATION_LANDSCAPE
+    }
+
+    /** Playback waits for a pending rotation so the surface is created at its final size. */
+    private var startPending = false
+    private val startPlayback = Runnable {
+        if (!startPending) return@Runnable
+        startPending = false
+        if (requestFocus()) player.play()
+        player.rate = speed
+    }
+
+    /** After a rotation, give libVLC a fresh surface of the new size (keeps the picture sharp). */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isInPip()) return
+        if (startPending) {
+            // Rotation finished before playback began: start now, at the right size.
+            handler.removeCallbacks(startPlayback)
+            b.videoLayout.post(startPlayback)
+            return
+        }
+        b.videoLayout.post { refreshVideoSurface() }
+    }
+
+    private var lastSurfaceSize = 0L
+
+    private fun refreshVideoSurface() {
+        if (!player.vlcVout.areViewsAttached()) return
+        val size = (b.root.width.toLong() shl 32) or b.root.height.toLong()
+        if (size == lastSurfaceSize) return
+        lastSurfaceSize = size
+        player.detachViews()
+        player.attachViews(b.videoLayout, null, true, USE_TEXTURE_VIEW)
+        player.videoScale = aspectModes[aspectIndex].first
+        // A hardware decoder shows garbage on a new surface until the next keyframe (can be
+        // 10 s). Seeking to where we are makes it restart cleanly from the previous keyframe.
+        handler.postDelayed({
+            if (player.isSeekable && player.hasMedia()) player.time = player.time
+        }, 150)
+    }
 
     private fun saveProgress() {
         val item = playlist.getOrNull(index) ?: return
@@ -423,10 +503,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         videoWidth = w; videoHeight = h
         videoCodec = codecName(track.codec)
         renderBadges()
-        if (!orientationLocked && !locked && w > 0 && h > 0) {
-            requestedOrientation = if (h > w) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
+        applyOrientationFor(w, h)
         updatePipParams()
     }
 
@@ -1078,6 +1155,34 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun abandonFocus() {
         focusRequest?.let { AudioManagerCompat.abandonAudioFocusRequest(audioManager, it) }
+    }
+
+    /**
+     * The player draws edge to edge; pad the top/bottom bars, lock button and side panel by the
+     * status bar, navigation bar and camera cutout so nothing sits underneath them. Uses the
+     * insets "ignoring visibility" so the layout doesn't jump when the bars appear on a swipe.
+     */
+    private fun applySafeAreaPadding() {
+        val top0 = b.topBar.paddingTop
+        val bottom0 = b.bottomBar.paddingBottom
+        val side0 = b.topBar.paddingLeft
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
+            val bars = insets.getInsetsIgnoringVisibility(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            b.topBar.setPadding(side0 + bars.left, top0 + bars.top, side0 + bars.right, b.topBar.paddingBottom)
+            b.bottomBar.setPadding(side0 + bars.left, b.bottomBar.paddingTop, side0 + bars.right, bottom0 + bars.bottom)
+            (b.lockPill.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                val m = (24 * resources.displayMetrics.density).toInt()
+                setMargins(m + bars.left, m, m, m + bars.bottom)
+            }
+            b.panel.setPadding(b.panel.paddingLeft, top0 + bars.top, b.panel.paddingRight + bars.right, bottom0 + bars.bottom)
+            (b.toast.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin =
+                bars.top + (112 * resources.displayMetrics.density).toInt()
+            (b.seekBox.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin =
+                bars.top + (112 * resources.displayMetrics.density).toInt()
+            insets
+        }
     }
 
     private fun hideSystemUi() {
