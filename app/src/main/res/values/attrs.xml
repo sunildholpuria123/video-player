@@ -1,0 +1,9 @@
+<resources>
+    <!-- Theme colours that Settings can change (accent colour, pure black) -->
+    <attr name="ppAccent" format="color" />
+    <attr name="ppAccentSoft" format="color" />
+    <attr name="ppAccentTint" format="color" />
+    <attr name="ppOnAccent" format="color" />
+    <attr name="ppGround" format="color" />
+    <attr name="ppNav" format="color" />
+</resources>

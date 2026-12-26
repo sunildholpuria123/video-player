@@ -1,0 +1,22 @@
+<resources>
+    <!-- Design tokens (see design canvas) -->
+    <color name="ground">#FF0E0E10</color>
+    <color name="surface">#FF18181B</color>
+    <color name="surface2">#FF232327</color>
+    <color name="nav">#FF141416</color>
+    <color name="divider">#FF2A2A2F</color>
+    <color name="text">#FFF4F4F5</color>
+    <color name="text_soft">#FFD4D4D8</color>
+    <color name="muted">#FFA1A1AA</color>
+    <color name="accent">#FFFF7A1A</color>
+    <color name="accent_soft">#FFFF9A52</color>
+    <color name="accent_tint">#29FF7A1A</color>
+    <color name="on_accent">#FF1A0E00</color>
+    <color name="scrim">#A6000000</color>
+    <color name="scrim_light">#59000000</color>
+    <color name="glass">#24FFFFFF</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="brand">#FFFF7A1A</color>
+    <color name="ic_launcher_background">#FFFF7A1A</color>
+</resources>

@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF1A110D"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="24dp">
+
+    <!-- Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/PlainIconButton"
+            android:contentDescription="Back to library"
+            android:padding="10dp"
+            android:src="@drawable/ic_chevron_down" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:letterSpacing="0.08"
+                android:text="@string/playing_from"
+                android:textAllCaps="true"
+                android:textColor="#FFC9B8AE"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/source"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/inter_semibold"
+                android:maxLines="1"
+                android:textColor="@color/text"
+                android:textSize="14sp"
+                tools:text="All songs" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnQueue"
+            style="@style/PlainIconButton"
+            android:contentDescription="@string/up_next"
+            android:src="@drawable/ic_queue" />
+    </LinearLayout>
+
+    <!-- Album art: square, as large as fits -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginVertical="24dp"
+        android:layout_weight="1">
+
+        <com.powerplayer.app.ui.widget.SquareFrame
+            android:id="@+id/artFrame"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_art"
+            android:clipToOutline="true">
+
+            <ImageView
+                android:id="@+id/art"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                tools:ignore="ContentDescription" />
+        </com.powerplayer.app.ui.widget.SquareFrame>
+    </FrameLayout>
+
+    <!-- Title row -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/title"
+                style="@style/Text.Display"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="marquee"
+                android:marqueeRepeatLimit="marquee_forever"
+                android:singleLine="true"
+                tools:text="Midnight Drive" />
+
+            <TextView
+                android:id="@+id/artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFC9B8AE"
+                android:textSize="16sp"
+                tools:text="Neon Harbor" />
+
+            <TextView
+                android:id="@+id/quality"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/inter_medium"
+                android:maxLines="1"
+                android:textColor="?attr/ppAccentSoft"
+                android:textSize="12sp"
+                tools:text="FLAC · 96 kHz · Stereo" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnFavorite"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/bg_circle_glass"
+            android:contentDescription="Add to favourites"
+            android:padding="11dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_heart"
+            app:tint="@color/text" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/sleepInfo"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFamily="@font/inter_medium"
+        android:textColor="?attr/ppAccentSoft"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- Seek -->
+    <SeekBar
+        android:id="@+id/seekBar"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:layout_marginHorizontal="-16dp"
+        android:layout_marginTop="20dp"
+        android:maxHeight="4dp"
+        android:minHeight="4dp"
+        android:progressDrawable="@drawable/seek_progress"
+        android:thumb="@drawable/seek_thumb" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp">
+
+        <TextView
+            android:id="@+id/position"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFeatureSettings="tnum"
+            android:textColor="#FFC9B8AE"
+            android:textSize="12sp"
+            tools:text="1:46" />
+
+        <TextView
+            android:id="@+id/duration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:fontFeatureSettings="tnum"
+            android:textColor="#FFC9B8AE"
+            android:textSize="12sp"
+            tools:text="4:12" />
+    </FrameLayout>
+
+    <!-- Transport -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btnShuffle"
+            style="@style/PlainIconButton"
+            android:contentDescription="Shuffle"
+            android:src="@drawable/ic_shuffle" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnPrev"
+            style="@style/PlainIconButton"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:contentDescription="Previous"
+            android:padding="13dp"
+            android:src="@drawable/ic_prev" />
+
+        <ImageButton
+            android:id="@+id/btnPlay"
+            android:layout_width="80dp"
+            android:layout_height="80dp"
+            android:layout_marginHorizontal="16dp"
+            android:background="@drawable/bg_circle_accent"
+            android:contentDescription="@string/play"
+            android:padding="24dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play"
+            app:tint="?attr/ppOnAccent" />
+
+        <ImageButton
+            android:id="@+id/btnNext"
+            style="@style/PlainIconButton"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:contentDescription="Next"
+            android:padding="13dp"
+            android:src="@drawable/ic_next" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnRepeat"
+            style="@style/PlainIconButton"
+            android:contentDescription="Repeat"
+            android:src="@drawable/ic_repeat" />
+    </LinearLayout>
+
+    <!-- Tools -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="24dp"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/toolSpeed"
+            style="@style/ToolTile"
+            android:layout_marginStart="0dp">
+            <TextView android:id="@+id/toolSpeedValue" style="@style/ToolValue" tools:text="1.0×" />
+            <TextView style="@style/ToolLabel" android:text="@string/speed_short" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/toolSleep"
+            style="@style/ToolTile">
+            <TextView android:id="@+id/toolSleepValue" style="@style/ToolValue" tools:text="Off" />
+            <TextView style="@style/ToolLabel" android:text="@string/sleep_timer" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/toolEq"
+            style="@style/ToolTile">
+            <TextView android:id="@+id/toolEqValue" style="@style/ToolValue" tools:text="Rock" />
+            <TextView style="@style/ToolLabel" android:text="@string/equalizer" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/toolQueue"
+            style="@style/ToolTile">
+            <TextView android:id="@+id/toolQueueValue" style="@style/ToolValue" tools:text="12" />
+            <TextView style="@style/ToolLabel" android:text="@string/up_next" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

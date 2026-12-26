@@ -1,0 +1,132 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.PowerPlayer" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="ppAccent">@color/accent</item>
+        <item name="ppAccentSoft">@color/accent_soft</item>
+        <item name="ppAccentTint">@color/accent_tint</item>
+        <item name="ppOnAccent">@color/on_accent</item>
+        <item name="ppGround">@color/ground</item>
+        <item name="ppNav">@color/nav</item>
+        <item name="colorPrimary">?attr/ppAccent</item>
+        <item name="colorOnPrimary">?attr/ppOnAccent</item>
+        <item name="colorPrimaryContainer">?attr/ppAccentTint</item>
+        <item name="colorSecondary">?attr/ppAccent</item>
+        <item name="colorOnSecondary">?attr/ppOnAccent</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorSurfaceContainer">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/surface2</item>
+        <item name="colorSurfaceContainerHighest">@color/surface2</item>
+        <item name="colorOnSurface">@color/text</item>
+        <item name="colorOnSurfaceVariant">@color/muted</item>
+        <item name="android:colorBackground">?attr/ppGround</item>
+        <item name="android:windowBackground">?attr/ppGround</item>
+        <item name="android:statusBarColor">?attr/ppGround</item>
+        <item name="android:navigationBarColor">?attr/ppNav</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.PowerPlayer.Dialog</item>
+    </style>
+
+    <style name="ThemeOverlay.PowerPlayer.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/surface</item>
+        <item name="android:fontFamily">@font/inter</item>
+    </style>
+
+    <style name="Theme.PowerPlayer.Fullscreen" parent="Theme.PowerPlayer">
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
+    </style>
+
+    <!-- Text -->
+    <style name="Text.Display" parent="">
+        <item name="android:fontFamily">@font/space_grotesk_bold</item>
+        <item name="android:textSize">26sp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="Text.Section" parent="">
+        <item name="android:fontFamily">@font/space_grotesk_medium</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+    <style name="Text.Badge" parent="">
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:letterSpacing">0.05</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:background">@drawable/bg_badge</item>
+        <item name="android:paddingStart">5dp</item>
+        <item name="android:paddingEnd">5dp</item>
+        <item name="android:paddingTop">1dp</item>
+        <item name="android:paddingBottom">1dp</item>
+    </style>
+
+    <!-- Buttons -->
+    <style name="RoundIconButton">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:background">@drawable/bg_round_surface</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="tint">@color/text</item>
+    </style>
+    <style name="PlainIconButton">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:padding">11dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="tint">@color/white</item>
+    </style>
+    <style name="PlayerIconButton" parent="PlainIconButton" />
+    <style name="Chip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:background">@drawable/bg_chip</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:textColor">@color/chip_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">@font/inter_medium</item>
+        <item name="android:layout_marginEnd">8dp</item>
+    </style>
+    <style name="PlayerPill">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:background">@drawable/bg_glass_pill</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">@font/inter_semibold</item>
+        <item name="android:layout_marginStart">6dp</item>
+    </style>
+
+    <!-- Applied on top of the theme from Settings > Appearance -->
+    <style name="Accent.Orange" parent="">
+        <item name="ppAccent">#FFFF7A1A</item>
+        <item name="ppAccentSoft">#FFFF9A52</item>
+        <item name="ppAccentTint">#29FF7A1A</item>
+    </style>
+    <style name="Accent.Blue" parent="">
+        <item name="ppAccent">#FF6AA8FF</item>
+        <item name="ppAccentSoft">#FF9CC5FF</item>
+        <item name="ppAccentTint">#296AA8FF</item>
+    </style>
+    <style name="Accent.Green" parent="">
+        <item name="ppAccent">#FF4CC38A</item>
+        <item name="ppAccentSoft">#FF84DBB0</item>
+        <item name="ppAccentTint">#294CC38A</item>
+    </style>
+    <style name="Ground.PureBlack" parent="">
+        <item name="ppGround">#FF000000</item>
+        <item name="ppNav">#FF000000</item>
+    </style>
+</resources>

@@ -1,0 +1,33 @@
+# Power Player
+
+A video and music player for Android, written in Kotlin. Playback uses **libVLC 3.7**, so it handles almost every format:
+
+- **Video:** MKV, MP4, AVI, MOV, WebM, FLV, WMV, TS/M2TS, RMVB, 3GP, VOB — H.264, HEVC, AV1, VP8/9, MPEG-2/4, DivX/Xvid
+- **Audio:** MP3, AAC, FLAC, ALAC, APE, OPUS, Vorbis, WMA, AC3/E-AC3, DTS, TrueHD, WAV
+- **Streams:** HTTP(S), HLS, DASH, RTSP, RTMP, UDP/RTP, MMS
+
+## Features
+
+- **Video library**: folder chips, Continue watching, sort, search, long-press multi-select (share, details, delete)
+- **Video player**: swipe for brightness / volume (boost to 200%) / seek, double-tap skip, pinch to zoom, lock, rotate, picture-in-picture, aspect modes, speed 0.25×–4×
+- **Tracks panel**: audio track, subtitle track, load external subtitles (SRT, ASS, VTT…), audio and subtitle delay
+- **Music**: songs, albums, artists, folders, playlists and favourites; background playback with a notification and lock-screen controls; equalizer presets, sleep timer, shuffle/repeat
+- **Streams**: open any network link, recent links
+- **Settings**: hardware decoding, resume, background play, subtitle size and language, volume boost limit, swipe gestures, double-tap skip, Dark / Pure black theme, accent colour
+
+## Requirements
+
+- Android 7.0 (API 24) or newer; targets Android 16 (API 36)
+- Builds with Android Gradle Plugin 8.13, Gradle 8.13, Kotlin 2.2, JDK 17
+
+## Build
+
+```
+./gradlew assembleDebug
+```
+
+APKs are split per CPU type in `app/build/outputs/apk/debug/` (use `arm64-v8a` for most phones).
+
+## Licences
+
+libVLC is LGPL 2.1+. Inter and Space Grotesk fonts are SIL Open Font License.
