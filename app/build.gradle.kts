@@ -15,8 +15,8 @@ android {
         applicationId = "com.powerplayer.app"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     // libVLC ships native libs for every ABI; split APKs keep each download small.
