@@ -73,6 +73,10 @@ class SettingsFragment : Fragment() {
                 Triple("Seek", { prefs.swipeSeek }, { v: Boolean -> prefs.swipeSeek = v }),
             ))
             value("Double-tap skip", listOf("5 s", "10 s", "30 s"), { prefs.doubleTapSkip }) { prefs.doubleTapSkip = it }
+            toggle("Hold volume keys to change song", { prefs.volumeKeysChangeSong }) {
+                prefs.volumeKeysChangeSong = it
+                AudioPlaybackService.refreshVolumeKeys()
+            }
         }
         section("Storage") {
             action("Find duplicate files") {

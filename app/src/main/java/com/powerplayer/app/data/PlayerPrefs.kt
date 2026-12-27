@@ -92,6 +92,16 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getBoolean("swipe_seek", true)
         set(v) = prefs.edit().putBoolean("swipe_seek", v).apply()
 
+    /** Music: hold volume up = next song, hold volume down = previous song. */
+    var volumeKeysChangeSong: Boolean
+        get() = prefs.getBoolean("volume_keys_song", true)
+        set(v) = prefs.edit().putBoolean("volume_keys_song", v).apply()
+
+    /** This phone tells media apps when a volume key is released (needed to detect a hold). */
+    var volumeReleaseSeen: Boolean
+        get() = prefs.getBoolean("volume_release_seen", false)
+        set(v) = prefs.edit().putBoolean("volume_release_seen", v).apply()
+
     /** 0 = 5 s, 1 = 10 s, 2 = 30 s */
     var doubleTapSkip: Int
         get() = prefs.getInt("double_tap", 1)

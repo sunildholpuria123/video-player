@@ -18,14 +18,18 @@ import android.os.IBinder
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media.AudioAttributesCompat
 import androidx.media.AudioFocusRequestCompat
 import androidx.media.AudioManagerCompat
+import androidx.media.VolumeProviderCompat
 import androidx.media.session.MediaButtonReceiver
 import com.powerplayer.app.R
+import com.powerplayer.app.data.LastMusic
+import com.powerplayer.app.data.LastMusicStore
 import com.powerplayer.app.data.MediaItem
 import com.powerplayer.app.data.PlayerPrefs
 import com.powerplayer.app.ui.AudioPlayerActivity
@@ -39,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.videolan.libvlc.MediaPlayer
 
 data class AudioState(
@@ -87,6 +92,17 @@ class AudioPlaybackService : Service() {
     val state: StateFlow<AudioState> = _state
 
     val queueItems: List<MediaItem> get() = queue
+
+    // Continue where the user left off: last queue, song and position (see LastMusicStore).
+    private lateinit var lastMusic: LastMusicStore
+    private var restoreJob: Job? = null
+    /** Position to start from when a restored or stopped song is played again. */
+    private var continueAtMs = 0L
+    private var lastPlaceSave = 0L
+    /** startService() was called, so the music outlives the screens bound to this service. */
+    private var started = false
+    /** After [stopPlayback]: late player events must not bring the notification back. */
+    private var stopped = false
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -168,6 +184,7 @@ class AudioPlaybackService : Service() {
         _state.value = _state.value.copy(shuffle = prefs.shuffle, repeatMode = prefs.repeatMode, eqPreset = prefs.eqPreset)
         applyEqualizer(prefs.eqPreset)
         instance = this
+        lastMusic = LastMusicStore(this)
 
         session = MediaSessionCompat(this, "PowerPlayerAudio").apply {
             setCallback(object : MediaSessionCompat.Callback() {
@@ -184,11 +201,16 @@ class AudioPlaybackService : Service() {
             isActive = true
         }
         createChannel()
+        restoreJob = scope.launch {
+            val last = withContext(Dispatchers.IO) { lastMusic.load() } ?: return@launch
+            if (queue.isEmpty() && pendingQueue == null) restore(last)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        started = true
         when (intent?.action) {
             ACTION_PLAY_QUEUE -> {
                 // Started with startForegroundService(): must go foreground right away.
@@ -200,12 +222,23 @@ class AudioPlaybackService : Service() {
             }
             Intent.ACTION_MEDIA_BUTTON -> {
                 ensureForeground()
-                if (queue.isEmpty()) stopPlayback() else MediaButtonReceiver.handleIntent(session, intent)
+                // A headset button can start the app from nothing: load the last queue first.
+                scope.launch {
+                    restoreJob?.join()
+                    if (queue.isEmpty()) { stopPlayback(); return@launch }
+                    MediaButtonReceiver.handleIntent(session, intent)
+                    // Any button but "play" on a restored queue: nothing to keep running for.
+                    delay(1_500)
+                    if (!player.hasMedia()) stopPlayback()
+                }
             }
             ACTION_TOGGLE -> togglePlay()
             ACTION_NEXT -> next()
             ACTION_PREV -> previous()
-            ACTION_PAUSE -> pause()
+            ACTION_PAUSE -> {
+                pause()
+                if (!player.hasMedia()) { started = false; stopSelf() }
+            }
             ACTION_STOP -> stopPlayback()
         }
         return START_NOT_STICKY
@@ -218,7 +251,28 @@ class AudioPlaybackService : Service() {
         queue = items
         _state.value = _state.value.copy(queueSize = items.size)
         rebuildOrder(startIndex.coerceIn(items.indices))
+        lastMusic.saveQueue(queue, order.toList())
         playCurrent()
+    }
+
+    /** Shows the last song, paused where it was left. Nothing plays until the user asks. */
+    private fun restore(last: LastMusic) {
+        queue = last.queue
+        order = last.order.toMutableList()
+        orderPos = last.orderPos
+        val item = queue.getOrNull(currentIndex()) ?: return
+        val nearEnd = item.durationMs > 0 && last.positionMs > item.durationMs - 3_000
+        continueAtMs = if (!prefs.resumeEnabled || nearEnd) 0 else last.positionMs
+        _state.value = _state.value.copy(
+            item = item, positionMs = continueAtMs, lengthMs = item.durationMs, queueSize = queue.size,
+        )
+        pushPlaybackState() // lets a headset's play button work; no notification yet
+    }
+
+    private fun savePlace() {
+        if (_state.value.item == null || queue.isEmpty()) return
+        lastPlaceSave = android.os.SystemClock.elapsedRealtime()
+        lastMusic.savePlace(orderPos, _state.value.positionMs)
     }
 
     private fun rebuildOrder(current: Int) {
@@ -235,9 +289,14 @@ class AudioPlaybackService : Service() {
 
     private fun currentIndex(): Int = order.getOrNull(orderPos) ?: -1
 
-    private fun playCurrent() {
+    private fun playCurrent(startAtMs: Long = 0) {
         val item = queue.getOrNull(currentIndex()) ?: return
         userPauseRequested = false
+        stopped = false
+        continueAtMs = 0
+        // Playing from a screen that is only bound: start the service too, or the music would
+        // stop when that screen closes.
+        if (!started) runCatching { startService(Intent(this, AudioPlaybackService::class.java)) }
         saveCurrentPosition()
         opened?.close()
         val media = try {
@@ -247,16 +306,19 @@ class AudioPlaybackService : Service() {
             return
         }
         opened = media
+        // Songs start from the beginning unless we continue one; long tracks (audiobooks,
+        // podcasts) always resume.
+        val saved = if (item.durationMs > 20 * 60_000) prefs.position(item.uri.toString()) else 0
+        val startAt = if (startAtMs > 0) startAtMs else saved
+        if (startAt > 0) media.media.addOption(":start-time=${startAt / 1000.0}")
         player.media = media.media
         media.media.release()
-        _state.value = _state.value.copy(item = item, positionMs = 0, lengthMs = item.durationMs, error = null, quality = "")
+        _state.value = _state.value.copy(item = item, positionMs = startAt, lengthMs = item.durationMs, error = null, quality = "")
+        savePlace()
         ensureForeground()
         if (requestFocus()) player.play()
         else android.util.Log.w("PowerPlayer", "audio focus denied; not starting playback")
         player.rate = _state.value.speed
-        val resume = prefs.position(item.uri.toString())
-        // Resume only long tracks (audiobooks, podcasts), not songs.
-        if (resume > 0 && item.durationMs > 20 * 60_000) player.time = resume
         loadArt(item)
         updateSession()
     }
@@ -267,6 +329,7 @@ class AudioPlaybackService : Service() {
         val newIndex = queue.size
         queue = queue + item
         order.add(orderPos + 1, newIndex)
+        lastMusic.saveQueue(queue, order.toList())
         _state.value = _state.value.copy(queueSize = queue.size)
     }
 
@@ -276,7 +339,13 @@ class AudioPlaybackService : Service() {
         val current = queue.getOrNull(currentIndex())
         val currentDeleted = current != null && current.uri.toString() in uris
         val kept = queue.filterNot { it.uri.toString() in uris }
-        if (kept.isEmpty()) { stopPlayback(); return }
+        if (kept.isEmpty()) {
+            stopPlayback()
+            queue = emptyList(); order = mutableListOf(); orderPos = 0
+            _state.value = _state.value.copy(item = null, queueSize = 0, positionMs = 0, lengthMs = 0)
+            lastMusic.clear()
+            return
+        }
         val oldOrder = order.mapNotNull { queue.getOrNull(it) }
         queue = kept
         val keptOrder = oldOrder.filterNot { it.uri.toString() in uris }
@@ -285,7 +354,14 @@ class AudioPlaybackService : Service() {
         orderPos = (if (currentDeleted) nextAfterCurrent else current)
             ?.let { keptOrder.indexOf(it) }?.coerceAtLeast(0) ?: 0
         _state.value = _state.value.copy(queueSize = queue.size)
-        if (currentDeleted) { player.stop(); opened?.close(); playCurrent() }
+        lastMusic.saveQueue(queue, order.toList())
+        if (currentDeleted && (stopped || !player.hasMedia())) {
+            // Not playing (restored or stopped queue): show the next song, but don't start it.
+            val item = queue.getOrNull(currentIndex())
+            continueAtMs = 0
+            _state.value = _state.value.copy(item = item, positionMs = 0, lengthMs = item?.durationMs ?: 0)
+        } else if (currentDeleted) { player.stop(); opened?.close(); playCurrent() }
+        savePlace()
     }
 
     /** Remaining tracks in play order, starting with the current one. */
@@ -341,9 +417,10 @@ class AudioPlaybackService : Service() {
         playCurrent()
     }
 
-    fun previous() {
+    /** Goes back to the start of the song first, unless [alwaysChangeSong]. */
+    fun previous(alwaysChangeSong: Boolean = false) {
         if (queue.isEmpty()) return
-        if (player.time > 3_000) { seekTo(0); return }
+        if (!alwaysChangeSong && player.time > 3_000) { seekTo(0); return }
         orderPos = if (orderPos > 0) orderPos - 1 else order.size - 1
         playCurrent()
     }
@@ -356,7 +433,8 @@ class AudioPlaybackService : Service() {
         // foreground service first (allowed here: play comes from the user, a notification or a
         // media button).
         ensureForeground()
-        if (!player.hasMedia() || player.playerState == org.videolan.libvlc.interfaces.IMedia.State.Ended) {
+        if (stopped || !player.hasMedia()) { playCurrent(continueAtMs); return }
+        if (player.playerState == org.videolan.libvlc.interfaces.IMedia.State.Ended) {
             playCurrent(); return
         }
         if (requestFocus()) player.play()
@@ -372,6 +450,14 @@ class AudioPlaybackService : Service() {
     fun togglePlay() = if (player.isPlaying) pause() else play()
 
     fun seekTo(ms: Long) {
+        if (stopped || !player.hasMedia()) {
+            // Restored or stopped song: remember the place, play() starts there.
+            val length = _state.value.lengthMs
+            continueAtMs = if (length > 0) ms.coerceIn(0, length) else ms.coerceAtLeast(0)
+            _state.value = _state.value.copy(positionMs = continueAtMs)
+            savePlace()
+            return
+        }
         val len = player.length
         player.time = if (len > 0) ms.coerceIn(0, len) else ms.coerceAtLeast(0)
         _state.value = _state.value.copy(positionMs = player.time)
@@ -388,7 +474,11 @@ class AudioPlaybackService : Service() {
         val s = !_state.value.shuffle
         prefs.shuffle = s
         _state.value = _state.value.copy(shuffle = s)
-        if (queue.isNotEmpty()) rebuildOrder(currentIndex().coerceAtLeast(0))
+        if (queue.isNotEmpty()) {
+            rebuildOrder(currentIndex().coerceAtLeast(0))
+            lastMusic.saveQueue(queue, order.toList())
+            savePlace()
+        }
     }
 
     fun cycleRepeat() {
@@ -414,6 +504,10 @@ class AudioPlaybackService : Service() {
 
     fun stopPlayback() {
         saveCurrentPosition()
+        savePlace()
+        if (!stopped && player.hasMedia()) continueAtMs = _state.value.positionMs
+        stopped = true
+        started = false
         player.stop()
         abandonFocus()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -442,10 +536,14 @@ class AudioPlaybackService : Service() {
                 holdLocks(false)
                 _state.value = _state.value.copy(isPlaying = false)
                 saveCurrentPosition()
+                savePlace()
                 updateSession(userPaused = userPauseRequested && !transientPause)
             }
             MediaPlayer.Event.TimeChanged -> {
+                if (stopped) return
                 _state.value = _state.value.copy(positionMs = event.timeChanged)
+                // Also saved while playing, in case Android or the battery ends the app suddenly.
+                if (android.os.SystemClock.elapsedRealtime() - lastPlaceSave > 5_000) savePlace()
                 // Keep the reported position honest (it starts at 0 before libVLC knows the time).
                 if (android.os.SystemClock.elapsedRealtime() - lastStatePush > 5_000) pushPlaybackState()
             }
@@ -510,6 +608,8 @@ class AudioPlaybackService : Service() {
     private fun updateSession(userPaused: Boolean = false) {
         val st = _state.value
         val item = st.item ?: return
+        updateVolumeKeys()
+        if (stopped || !player.hasMedia()) { pushPlaybackState(); return }
         session.setMetadata(
             MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, item.title)
@@ -520,6 +620,101 @@ class AudioPlaybackService : Service() {
         )
         pushPlaybackState()
         showNotification(st, item, userPaused)
+    }
+
+    // ---------------------------------------------------------------- hold volume keys = change song
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private val volumeKeys = VolumeKeyHold(
+        schedule = { delayMs, block ->
+            val r = Runnable { block() }
+            handler.postDelayed(r, delayMs);
+            { handler.removeCallbacks(r) }
+        },
+        now = { android.os.SystemClock.elapsedRealtime() },
+        onTap = ::changeVolume,
+        onHold = { dir ->
+            if (dir > 0) next() else previous(alwaysChangeSong = true)
+            // The system already moved its own slider for this press; put it back.
+            volumeProvider?.currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        },
+    )
+    private var volumeProvider: VolumeProviderCompat? = null
+
+    private fun changeVolume(direction: Int) {
+        // Outside the app the system shows its own slider for our session.
+        val flags = if (volumeKeysFromScreen) AudioManager.FLAG_SHOW_UI else 0
+        audioManager.adjustStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, flags
+        )
+        volumeProvider?.currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
+    /**
+     * Other apps / screen off: Android only sends volume keys to a media session that handles its
+     * own volume, so while music plays the session does, and passes taps on to the music volume.
+     * It gets +1/-1 when a key goes down and 0 when it is released.
+     */
+    private fun updateVolumeKeys() {
+        val want = prefs.volumeKeysChangeSong && !stopped && !userPauseRequested && !transientPause &&
+            player.hasMedia()
+        if (want == (volumeProvider != null)) return
+        if (!want) {
+            volumeProvider = null
+            volumeKeys.cancel()
+            session.setPlaybackToLocal(AudioManager.STREAM_MUSIC)
+            return
+        }
+        val provider = object : VolumeProviderCompat(
+            VolumeProviderCompat.VOLUME_CONTROL_ABSOLUTE, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        ) {
+            override fun onAdjustVolume(direction: Int) {
+                volumeKeysFromScreen = false
+                when {
+                    direction == 0 -> {
+                        if (!prefs.volumeReleaseSeen) prefs.volumeReleaseSeen = true
+                        else volumeKeys.release()
+                    }
+                    // Until this phone has shown that it reports key releases, a hold can't be
+                    // told from a tap, so just change the volume.
+                    !prefs.volumeReleaseSeen -> changeVolume(direction)
+                    else -> volumeKeys.press(direction)
+                }
+            }
+
+            override fun onSetVolumeTo(volume: Int) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+                currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            }
+        }
+        volumeProvider = provider
+        session.setPlaybackToRemote(provider)
+    }
+
+    private var volumeKeysFromScreen = false
+
+    /** Volume keys pressed while one of our music screens is open. True when handled. */
+    private fun onScreenVolumeKey(event: KeyEvent): Boolean {
+        val dir = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount > 0) return volumeKeysFromScreen && volumeKeys.isPressed
+                if (!prefs.volumeKeysChangeSong || !player.isPlaying) return false
+                volumeKeysFromScreen = true
+                volumeKeys.press(dir)
+                return true
+            }
+            KeyEvent.ACTION_UP -> {
+                if (!volumeKeysFromScreen || !volumeKeys.isPressed) return false
+                volumeKeys.release()
+                volumeKeysFromScreen = false
+                return true
+            }
+        }
+        return false
     }
 
     private var lastStatePush = 0L
@@ -644,6 +839,8 @@ class AudioPlaybackService : Service() {
         running = false
         instance = null
         saveCurrentPosition()
+        savePlace()
+        volumeKeys.cancel()
         registerNoisy(false)
         abandonFocus()
         sleepJob?.cancel()
@@ -681,6 +878,17 @@ class AudioPlaybackService : Service() {
 
         fun applyEqualizerIfRunning(preset: Int) {
             instance?.setEqualizerPreset(preset)
+        }
+
+        /** Settings › "Hold volume keys to change song" was switched. */
+        fun refreshVolumeKeys() {
+            instance?.updateVolumeKeys()
+        }
+
+        /** Music screens pass volume keys here first: hold = next/previous song. */
+        fun handleVolumeKey(event: KeyEvent): Boolean {
+            if (event.keyCode != KeyEvent.KEYCODE_VOLUME_UP && event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+            return instance?.onScreenVolumeKey(event) ?: false
         }
 
         /** Adds to the running queue; false when nothing is playing. */

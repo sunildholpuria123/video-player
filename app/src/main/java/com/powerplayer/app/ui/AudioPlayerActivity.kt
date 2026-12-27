@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.os.IBinder
+import android.view.KeyEvent
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.Toast
@@ -33,7 +34,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 class AudioPlayerActivity : AppCompatActivity() {
 
@@ -128,6 +128,9 @@ class AudioPlayerActivity : AppCompatActivity() {
         service = null
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        AudioPlaybackService.handleVolumeKey(event) || super.dispatchKeyEvent(event)
+
     private fun render(st: AudioState) {
         val item = st.item
         b.title.text = item?.title ?: getString(R.string.app_name)
@@ -154,7 +157,7 @@ class AudioPlayerActivity : AppCompatActivity() {
         b.btnRepeat.imageTintList = android.content.res.ColorStateList.valueOf(if (st.repeatMode == 0) soft else accent)
         b.btnRepeat.setImageResource(if (st.repeatMode == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
 
-        b.toolSpeedValue.text = String.format(Locale.US, "%.2g×", st.speed)
+        b.toolSpeedValue.text = Format.speed(st.speed)
         b.toolEqValue.text = service?.equalizerPresets?.getOrNull(st.eqPreset) ?: "Off"
         b.toolQueueValue.text = "${(service?.upNext()?.size ?: 1) - 1}"
         if (st.sleepAtMs > 0) {

@@ -17,14 +17,16 @@ A video and music player for Android, written in Kotlin. Video uses **ExoPlayer 
 - **Video library**: folder chips, Continue watching, sort, search, long-press multi-select (share, details, delete)
 - **Duplicate finder** (Settings › Storage): groups files whose titles match, ignoring copy marks like “(1)” or “- Copy”, keeps the best-quality copy and deletes the rest
 - **Video player**: swipe for brightness / volume (boost to 200%) / seek, double-tap skip, pinch to zoom, lock, rotate, picture-in-picture, aspect modes, speed 0.25×–4×
-- **Tracks panel**: audio track, subtitle track, load external subtitles (SRT, ASS, VTT…), audio and subtitle delay
+- **Tracks panel**: audio track, subtitle track, load external subtitles (SRT, ASS, VTT…), audio and subtitle delay (moves the video to VLC, as ExoPlayer can't shift them)
 - **Music**: songs, albums, artists, folders, playlists and favourites; background playback with a notification and lock-screen controls; equalizer presets, sleep timer, shuffle/repeat
+- **Continue listening**: the last queue, song and position come back, paused, when the app is opened again
+- **Hold volume up / down** while music plays: next / previous song (Settings › Gestures); a tap still changes the volume
 - **Streams**: open any network link, recent links
 - **Settings**: hardware decoding, resume, background play, subtitle size and language, volume boost limit, swipe gestures, double-tap skip, Dark / Pure black theme, accent colour
 
 ## Requirements
 
-- Android 7.0 (API 24) or newer; targets Android 16 (API 36)
+- Android 7.0 (API 24) or newer; targets Android 17 (API 37)
 - Builds with Android Gradle Plugin 8.13, Gradle 8.13, Kotlin 2.2, JDK 17
 
 ## Build

@@ -285,6 +285,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun loadCurrent() {
         val item = playlist.getOrNull(index) ?: return
         fellBack = false
+        externalSubtitle = null
         openMedia(item, resume = prefs.resumeEnabled)
     }
 
@@ -347,6 +348,52 @@ class VideoPlayerActivity : AppCompatActivity() {
         openMedia(item, resume = false, startAt = pos, forceKind = other)
         showToast(if (reason != null) "Switched to ${if (other == VideoEngine.Kind.VLC) "VLC" else "ExoPlayer"}: $reason"
         else "Engine: ${if (other == VideoEngine.Kind.VLC) "VLC" else "ExoPlayer"}")
+    }
+
+    /** Last subtitle file the user loaded for this video, to carry over when the engine changes. */
+    private var externalSubtitle: File? = null
+
+    /**
+     * Audio / subtitle delay. ExoPlayer can't shift them, so the first change moves the video to
+     * VLC at the same position, keeping the chosen tracks, loaded subtitle and volume.
+     */
+    private fun changeDelay(audio: Boolean, deltaMs: Long) {
+        if (audio) audioDelayMs = (audioDelayMs + deltaMs).coerceIn(-10_000, 10_000)
+        else subtitleDelayMs = (subtitleDelayMs + deltaMs).coerceIn(-30_000, 30_000)
+        val old = engine ?: return
+        if (!old.supportsDelays) {
+            val audioMs = audioDelayMs
+            val subtitleMs = subtitleDelayMs
+            val volume = old.volume
+            val audioTracks = old.audioTracks()
+            val subtitleTracks = old.subtitleTracks()
+            val subtitle = externalSubtitle
+            fellBack = true
+            switchEngine("sync")
+            audioDelayMs = audioMs; subtitleDelayMs = subtitleMs // openMedia() cleared them
+            val vlc = engine
+            handler.postDelayed({
+                if (vlc == null || engine !== vlc) return@postDelayed
+                if (volume != 100) vlc.volume = volume
+                matching(audioTracks, vlc.audioTracks())?.let { vlc.selectAudioTrack(it) }
+                if (subtitleTracks.firstOrNull { it.selected }?.name == "Off") {
+                    vlc.subtitleTracks().firstOrNull { it.id == "-1" }?.let { vlc.selectSubtitleTrack(it.id) }
+                } else if (subtitle != null) vlc.addSubtitle(subtitle)
+                else matching(subtitleTracks, vlc.subtitleTracks())?.let { vlc.selectSubtitleTrack(it) }
+                if (b.panelRoot.isVisible && b.panelTabs.isVisible) renderPanelTab()
+            }, 1_200)
+        }
+        engine?.audioDelayMs = audioDelayMs
+        engine?.subtitleDelayMs = subtitleDelayMs
+        renderPanelTab()
+    }
+
+    /** The track in [new] at the same place as the selected one in [old], if the lists line up. */
+    private fun matching(old: List<VideoEngine.Track>, new: List<VideoEngine.Track>): String? {
+        val a = old.filter { it.id != "off" }
+        val c = new.filter { it.id != "-1" }
+        if (a.size != c.size) return null
+        return c.getOrNull(a.indexOfFirst { it.selected })?.id
     }
 
     private val engineListener = object : VideoEngine.Listener {
@@ -618,7 +665,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     private fun setSpeed(s: Float) {
         speed = s
         engine?.rate = s
-        b.btnSpeed.text = String.format(Locale.US, "%.2g×", s)
+        b.btnSpeed.text = Format.speed(s)
     }
 
     // ------------------------------------------------------------------ side panel
@@ -707,11 +754,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 tracks.forEach { t ->
                     addOption(t.name, selected = t.selected) { e?.selectAudioTrack(t.id); handler.postDelayed({ renderPanelTab() }, 200) }
                 }
-                if (e?.supportsDelays == true) setFooter("Audio delay", audioDelayMs) { d ->
-                    audioDelayMs = (audioDelayMs + d).coerceIn(-10_000, 10_000)
-                    e.audioDelayMs = audioDelayMs
-                    renderPanelTab()
-                } else setFooter(null)
+                setFooter("Audio delay", audioDelayMs) { d -> changeDelay(audio = true, d) }
             }
             Tab.SUBTITLES -> {
                 val e = engine
@@ -721,11 +764,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 addOption("Load subtitle file (SRT, ASS, VTT…)", iconRes = R.drawable.ic_plus) {
                     pickSubtitle.launch(arrayOf("*/*"))
                 }
-                if (e?.supportsDelays == true) setFooter("Subtitle delay", subtitleDelayMs) { d ->
-                    subtitleDelayMs = (subtitleDelayMs + d).coerceIn(-30_000, 30_000)
-                    e.subtitleDelayMs = subtitleDelayMs
-                    renderPanelTab()
-                } else setFooter(null)
+                setFooter("Subtitle delay", subtitleDelayMs) { d -> changeDelay(audio = false, d) }
             }
             Tab.SPEED -> {
                 speeds.forEach { s ->
@@ -770,6 +809,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                     out
                 }.getOrNull()
             }
+            externalSubtitle = file ?: externalSubtitle
             if (file != null && engine?.addSubtitle(file) == true) {
                 showToast("Subtitle loaded")
                 handler.postDelayed({ if (b.panelRoot.isVisible && panelTab == Tab.SUBTITLES) renderPanelTab() }, 600)

@@ -13,6 +13,9 @@ object Format {
         else String.format(Locale.US, "%d:%02d", m, s)
     }
 
+    /** "1.25×" (all decimals kept: 1.25 must not become 1.3). */
+    fun speed(rate: Float): String = "$rate×"
+
     fun size(bytes: Long): String {
         if (bytes <= 0) return ""
         val kb = bytes / 1024.0
