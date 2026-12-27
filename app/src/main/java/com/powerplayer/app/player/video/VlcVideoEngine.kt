@@ -86,6 +86,9 @@ class VlcVideoEngine(private val context: Context) : VideoEngine {
         this.options = options
         hardware = options.hardwareDecoding
         triedSoftware = !hardware
+        // libVLC starts every file without delays.
+        audioDelayMs = 0
+        subtitleDelayMs = 0
         openInternal(item, startMs)
     }
 
@@ -134,7 +137,12 @@ class VlcVideoEngine(private val context: Context) : VideoEngine {
         val l = listener ?: return
         when (e.type) {
             MediaPlayer.Event.Buffering -> l.onBuffering(e.buffering < 100f)
-            MediaPlayer.Event.Playing -> { l.onBuffering(false); l.onPlayingChanged(true) }
+            MediaPlayer.Event.Playing -> {
+                // A delay chosen before playback began is ignored by libVLC, so set it again now.
+                if (audioDelayMs != 0L) player.audioDelay = audioDelayMs * 1000
+                if (subtitleDelayMs != 0L) player.spuDelay = subtitleDelayMs * 1000
+                l.onBuffering(false); l.onPlayingChanged(true)
+            }
             MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> l.onPlayingChanged(false)
             MediaPlayer.Event.LengthChanged -> l.onLength(e.lengthChanged)
             MediaPlayer.Event.TimeChanged -> {

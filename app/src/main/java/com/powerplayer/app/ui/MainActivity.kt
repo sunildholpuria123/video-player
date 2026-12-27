@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.view.KeyEvent
 import android.widget.ImageView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -20,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.powerplayer.app.R
+import com.powerplayer.app.data.LastMusicStore
 import com.powerplayer.app.data.MediaItem
 import com.powerplayer.app.data.MediaRepository
 import com.powerplayer.app.databinding.ActivityMainBinding
@@ -123,7 +125,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (AudioPlaybackService.running) bindAudio()
+        // Also when music was only played last time: the mini player offers to continue it.
+        if (AudioPlaybackService.running || LastMusicStore(this).exists) bindAudio()
     }
 
     override fun onStop() {
@@ -133,8 +136,11 @@ class MainActivity : AppCompatActivity() {
         service = null
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        AudioPlaybackService.handleVolumeKey(event) || super.dispatchKeyEvent(event)
+
     private fun bindAudio() {
-        if (!bound) bound = bindService(Intent(this, AudioPlaybackService::class.java), connection, 0)
+        if (!bound) bound = bindService(Intent(this, AudioPlaybackService::class.java), connection, BIND_AUTO_CREATE)
     }
 
     fun onMusicStarted() = bindAudio()
