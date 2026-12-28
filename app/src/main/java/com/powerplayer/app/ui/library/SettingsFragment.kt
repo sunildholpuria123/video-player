@@ -84,6 +84,9 @@ class SettingsFragment : Fragment() {
             }
         }
         section("Appearance") {
+            toggle("Season backgrounds", { prefs.seasonBackground }) {
+                prefs.seasonBackground = it; requireActivity().recreate()
+            }
             value("Theme", listOf("Dark", "Pure black"), { if (prefs.pureBlack) 1 else 0 }) {
                 prefs.pureBlack = it == 1; requireActivity().recreate()
             }
@@ -103,7 +106,7 @@ class SettingsFragment : Fragment() {
             text = title
             textSize = 12f
             typeface = ResourcesCompat.getFont(ctx, R.font.inter_semibold)
-            setTextColor(ctx.getColor(R.color.muted))
+            setTextColor(AppTheme.color(ctx, R.attr.ppMuted))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = (12 * dp).toInt(); bottomMargin = (6 * dp).toInt()
             }

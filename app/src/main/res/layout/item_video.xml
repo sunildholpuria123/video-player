@@ -76,6 +76,9 @@
             android:fontFamily="@font/inter_medium"
             android:lineSpacingExtra="2dp"
             android:maxLines="2"
+            android:shadowColor="?attr/ppTextShadow"
+            android:shadowDy="1"
+            android:shadowRadius="4"
             android:textColor="@color/text"
             android:textSize="15sp"
             tools:text="Big Buck Bunny 4K HDR.mkv" />
@@ -102,7 +105,10 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/muted"
+                android:shadowColor="?attr/ppTextShadow"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textColor="?attr/ppMuted"
                 android:textSize="12sp"
                 tools:text="3840×2160 · 1.9 GB" />
         </LinearLayout>

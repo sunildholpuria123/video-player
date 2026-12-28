@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -24,6 +25,7 @@ import com.powerplayer.app.R
 import com.powerplayer.app.data.LastMusicStore
 import com.powerplayer.app.data.MediaItem
 import com.powerplayer.app.data.MediaRepository
+import com.powerplayer.app.data.PlayerPrefs
 import com.powerplayer.app.databinding.ActivityMainBinding
 import com.powerplayer.app.player.AudioPlaybackService
 import com.powerplayer.app.player.AudioState
@@ -106,10 +108,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        AppTheme.apply(this)
+        val seasons = PlayerPrefs(this).seasonBackground
+        AppTheme.apply(this, seasonBackground = seasons)
         super.onCreate(savedInstanceState)
+        // The background also fills the area behind the status and navigation bars.
+        if (seasons) WindowCompat.setDecorFitsSystemWindows(window, false)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
+        b.seasonBackground.isVisible = seasons
 
         b.bottomNav.setOnItemSelectedListener { switchTo(it.itemId); true }
         b.bottomNav.setOnItemReselectedListener { }

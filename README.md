@@ -22,7 +22,8 @@ A video and music player for Android, written in Kotlin. Video uses **ExoPlayer 
 - **Continue listening**: the last queue, song and position come back, paused, when the app is opened again
 - **Hold volume up / down** while music plays: next / previous song (Settings › Gestures); a tap still changes the volume
 - **Streams**: open any network link, recent links
-- **Settings**: hardware decoding, resume, background play, subtitle size and language, volume boost limit, swipe gestures, double-tap skip, Dark / Pure black theme, accent colour
+- **Season backgrounds**: 24 animated scenes behind the library, six per season (winter Dec–Feb, summer Mar–May, monsoon Jun–Sep, post-monsoon Oct–Nov). The season follows the date and the scene changes daily; still picture with battery saver or animations off
+- **Settings**: season backgrounds, hardware decoding, resume, background play, subtitle size and language, volume boost limit, swipe gestures, double-tap skip, Dark / Pure black theme, accent colour
 
 ## Requirements
 

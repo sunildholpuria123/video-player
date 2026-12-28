@@ -25,6 +25,9 @@
         android:layout_weight="1"
         android:ellipsize="middle"
         android:maxLines="1"
+        android:shadowColor="?attr/ppTextShadow"
+        android:shadowDy="1"
+        android:shadowRadius="4"
         android:textColor="@color/text"
         android:textSize="14sp" />
 
@@ -33,5 +36,5 @@
         style="@style/PlainIconButton"
         android:contentDescription="Remove"
         android:src="@drawable/ic_close"
-        app:tint="@color/muted" />
+        app:tint="?attr/ppMuted" />
 </LinearLayout>

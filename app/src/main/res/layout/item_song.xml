@@ -35,6 +35,9 @@
             android:ellipsize="end"
             android:fontFamily="@font/inter_medium"
             android:maxLines="1"
+            android:shadowColor="?attr/ppTextShadow"
+            android:shadowDy="1"
+            android:shadowRadius="4"
             android:textColor="@color/text"
             android:textSize="15sp"
             tools:text="Midnight Drive" />
@@ -61,7 +64,10 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/muted"
+                android:shadowColor="?attr/ppTextShadow"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textColor="?attr/ppMuted"
                 android:textSize="12sp"
                 tools:text="Neon Harbor · 4:12" />
         </LinearLayout>
@@ -72,7 +78,7 @@
         style="@style/PlainIconButton"
         android:contentDescription="More options"
         android:src="@drawable/ic_more"
-        app:tint="@color/muted" />
+        app:tint="?attr/ppMuted" />
 
     <FrameLayout
         android:id="@+id/checkBox"
