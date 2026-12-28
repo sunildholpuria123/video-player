@@ -77,6 +77,9 @@
             android:layout_weight="1"
             android:fontFamily="@font/space_grotesk_bold"
             android:maxLines="1"
+            android:shadowColor="?attr/ppTextShadow"
+            android:shadowDy="1"
+            android:shadowRadius="4"
             android:textColor="@color/text"
             android:textSize="20sp"
             tools:text="3 selected" />
@@ -133,7 +136,7 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:src="@drawable/ic_search"
-            app:tint="@color/muted"
+            app:tint="?attr/ppMuted"
             tools:ignore="ContentDescription" />
 
         <EditText
@@ -149,7 +152,7 @@
             android:inputType="text"
             android:maxLines="1"
             android:textColor="@color/text"
-            android:textColorHint="@color/muted"
+            android:textColorHint="?attr/ppMuted"
             android:textSize="15sp" />
 
         <ImageButton
@@ -157,7 +160,7 @@
             style="@style/PlainIconButton"
             android:contentDescription="Close search"
             android:src="@drawable/ic_close"
-            app:tint="@color/muted" />
+            app:tint="?attr/ppMuted" />
     </LinearLayout>
 
     <FrameLayout
@@ -194,7 +197,10 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="@string/empty_list"
-                android:textColor="@color/muted"
+                android:shadowColor="?attr/ppTextShadow"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textColor="?attr/ppMuted"
                 android:textSize="15sp" />
 
             <com.google.android.material.button.MaterialButton

@@ -114,6 +114,11 @@ class PlayerPrefs(context: Context) {
         get() = prefs.getInt("playback_engine", 0)
         set(v) = prefs.edit().putInt("playback_engine", v).apply()
 
+    /** Animated background that follows the season, on the library screens. */
+    var seasonBackground: Boolean
+        get() = prefs.getBoolean("season_background", true)
+        set(v) = prefs.edit().putBoolean("season_background", v).apply()
+
     var pureBlack: Boolean
         get() = prefs.getBoolean("pure_black", false)
         set(v) = prefs.edit().putBoolean("pure_black", v).apply()

@@ -61,6 +61,9 @@
         android:ellipsize="end"
         android:fontFamily="@font/inter_medium"
         android:maxLines="1"
+        android:shadowColor="?attr/ppTextShadow"
+        android:shadowDy="1"
+        android:shadowRadius="4"
         android:textColor="@color/text"
         android:textSize="14sp"
         tools:text="Interstellar (2014) 2160p.mkv" />

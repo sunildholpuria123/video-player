@@ -33,6 +33,9 @@
             android:ellipsize="end"
             android:fontFamily="@font/inter_medium"
             android:maxLines="1"
+            android:shadowColor="?attr/ppTextShadow"
+            android:shadowDy="1"
+            android:shadowRadius="4"
             android:textColor="@color/text"
             android:textSize="15sp" />
 
@@ -41,7 +44,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:textColor="@color/muted"
+            android:shadowColor="?attr/ppTextShadow"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:textColor="?attr/ppMuted"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -50,6 +56,6 @@
         android:layout_height="20dp"
         android:rotation="-90"
         android:src="@drawable/ic_chevron_down"
-        app:tint="@color/muted"
+        app:tint="?attr/ppMuted"
         tools:ignore="ContentDescription" />
 </LinearLayout>

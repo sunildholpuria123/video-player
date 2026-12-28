@@ -6,6 +6,12 @@
         <item name="ppOnAccent">@color/on_accent</item>
         <item name="ppGround">@color/ground</item>
         <item name="ppNav">@color/nav</item>
+        <item name="ppNavLine">@color/surface2</item>
+        <item name="ppSurface">@color/surface</item>
+        <item name="ppSurface2">@color/surface2</item>
+        <item name="ppMuted">@color/muted</item>
+        <item name="ppPlaying">?attr/ppAccent</item>
+        <item name="ppTextShadow">@android:color/transparent</item>
         <item name="colorPrimary">?attr/ppAccent</item>
         <item name="colorOnPrimary">?attr/ppOnAccent</item>
         <item name="colorPrimaryContainer">?attr/ppAccentTint</item>
@@ -48,11 +54,17 @@
         <item name="android:textSize">26sp</item>
         <item name="android:textColor">@color/text</item>
         <item name="android:letterSpacing">-0.02</item>
+        <item name="android:shadowColor">?attr/ppTextShadow</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">4</item>
     </style>
     <style name="Text.Section" parent="">
         <item name="android:fontFamily">@font/space_grotesk_medium</item>
         <item name="android:textSize">18sp</item>
         <item name="android:textColor">@color/text</item>
+        <item name="android:shadowColor">?attr/ppTextShadow</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">4</item>
     </style>
     <style name="Text.Badge" parent="">
         <item name="android:fontFamily">@font/inter_semibold</item>
@@ -128,5 +140,30 @@
     <style name="Ground.PureBlack" parent="">
         <item name="ppGround">#FF000000</item>
         <item name="ppNav">#FF000000</item>
+    </style>
+
+    <!-- Library screens over a season background. Light text and accents here were checked for at
+         least 4.5:1 contrast with the dark layer in SeasonScenes; keep them this light. -->
+    <style name="SeasonBackground" parent="">
+        <item name="ppNav">#C70E0E12</item>
+        <item name="ppNavLine">#1AFFFFFF</item>
+        <item name="ppSurface">#9E0E0E12</item>
+        <item name="ppSurface2">#D118181D</item>
+        <item name="ppMuted">#FFE4E4E7</item>
+        <item name="ppTextShadow">#8C000000</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="SeasonBackground.Orange">
+        <item name="ppPlaying">#FFFFC08F</item>
+        <item name="ppAccentSoft">#FFFFC08F</item>
+    </style>
+    <style name="SeasonBackground.Blue">
+        <item name="ppPlaying">#FFC4DCFF</item>
+        <item name="ppAccentSoft">#FFC4DCFF</item>
+    </style>
+    <style name="SeasonBackground.Green">
+        <item name="ppPlaying">#FFB4EBD0</item>
+        <item name="ppAccentSoft">#FFB4EBD0</item>
     </style>
 </resources>

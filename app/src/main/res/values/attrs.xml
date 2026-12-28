@@ -6,4 +6,12 @@
     <attr name="ppOnAccent" format="color" />
     <attr name="ppGround" format="color" />
     <attr name="ppNav" format="color" />
+    <attr name="ppNavLine" format="color" />
+    <!-- Cards, chips and small text; see-through / lighter over the season backgrounds -->
+    <attr name="ppSurface" format="color" />
+    <attr name="ppSurface2" format="color" />
+    <attr name="ppMuted" format="color" />
+    <!-- Title of the song that is playing -->
+    <attr name="ppPlaying" format="color" />
+    <attr name="ppTextShadow" format="color" />
 </resources>

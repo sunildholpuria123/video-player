@@ -162,7 +162,7 @@ class SongAdapter(
         val item = getItem(position)
         val ctx = h.b.root.context
         h.b.title.text = item.title
-        h.b.title.setTextColor(if (item.uri == playingUri) com.powerplayer.app.ui.AppTheme.color(ctx, R.attr.ppAccent) else ctx.getColor(R.color.text))
+        h.b.title.setTextColor(if (item.uri == playingUri) com.powerplayer.app.ui.AppTheme.color(ctx, R.attr.ppPlaying) else ctx.getColor(R.color.text))
         h.b.badge.text = item.format.ifEmpty { "AUDIO" }
         h.b.meta.text = listOf(item.artist.ifEmpty { ctx.getString(R.string.unknown_artist) }, Format.time(item.durationMs))
             .joinToString(" · ")

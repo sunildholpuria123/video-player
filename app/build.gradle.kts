@@ -46,6 +46,11 @@ android {
     }
 
     buildTypes {
+        // -PtestBuild (GitHub's "Test build"): a separate app, so it installs next to the real one.
+        if (project.hasProperty("testBuild")) debug {
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
