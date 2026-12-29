@@ -67,6 +67,7 @@ class AudioPlayerActivity : AppCompatActivity() {
         b = ActivityAudioPlayerBinding.inflate(layoutInflater)
         setContentView(b.root)
         FocusRing.attach(this)
+        b.btnPlay.post { if (!b.root.isInTouchMode) b.btnPlay.requestFocus() } // remote: start on Play
         prefs = PlayerPrefs(this)
         b.title.isSelected = true // marquee
 
