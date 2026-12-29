@@ -66,6 +66,7 @@ class AudioPlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityAudioPlayerBinding.inflate(layoutInflater)
         setContentView(b.root)
+        FocusRing.attach(this)
         prefs = PlayerPrefs(this)
         b.title.isSelected = true // marquee
 
@@ -128,8 +129,20 @@ class AudioPlayerActivity : AppCompatActivity() {
         service = null
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        AudioPlaybackService.handleVolumeKey(event) || super.dispatchKeyEvent(event)
+    private val seekRepeat = KeyRepeat()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (AudioPlaybackService.handleVolumeKey(event)) return true
+        // Remote on the seek bar: Left/Right move 10 seconds.
+        val back = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+        if (b.seekBar.isFocused && (back || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (event.action == KeyEvent.ACTION_DOWN && seekRepeat.accept(event)) service?.let {
+                it.seekTo((it.state.value.positionMs + if (back) -10_000 else 10_000).coerceAtLeast(0))
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     private fun render(st: AudioState) {
         val item = st.item

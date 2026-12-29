@@ -154,6 +154,10 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <!-- TVs: the selected row in menus and dialogs must be visible from the sofa -->
+    <style name="TvHighlight" parent="">
+        <item name="colorControlHighlight">#59FFFFFF</item>
+    </style>
     <style name="SeasonBackground.Orange">
         <item name="ppPlaying">#FFFFC08F</item>
         <item name="ppAccentSoft">#FFFFC08F</item>

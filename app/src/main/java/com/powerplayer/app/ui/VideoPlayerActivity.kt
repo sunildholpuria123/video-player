@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.view.GestureDetector
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.WindowManager
@@ -73,6 +74,8 @@ class VideoPlayerActivity : AppCompatActivity() {
     /** True once this video already switched engines, so we don't bounce back and forth. */
     private var fellBack = false
     private lateinit var prefs: PlayerPrefs
+    private val tv by lazy { Tv.isTv(this) }
+    private val remote get() = !b.root.isInTouchMode
     private lateinit var audioManager: AudioManager
     private val handler = Handler(Looper.getMainLooper())
 
@@ -123,6 +126,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityVideoPlayerBinding.inflate(layoutInflater)
         setContentView(b.root)
+        FocusRing.attach(this)
         prefs = PlayerPrefs(this)
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         hwDecoding = prefs.hardwareDecoding
@@ -145,6 +149,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 when {
                     b.panelRoot.isVisible -> closePanel()
                     locked -> showLockPill()
+                    remote && controlsVisible -> setControlsVisible(false)
                     else -> finish()
                 }
             }
@@ -454,7 +459,8 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     /** Requests the video's orientation; returns true if the screen still has to rotate. */
     private fun applyOrientationFor(w: Int, h: Int): Boolean {
-        if (orientationLocked || locked || w <= 0 || h <= 0) return false
+        // Turning the screen on a TV would show the picture sideways.
+        if (tv || orientationLocked || locked || w <= 0 || h <= 0) return false
         val portrait = h > w
         val wanted = if (portrait) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -575,6 +581,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                 else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         b.btnLock.setOnClickListener { setLocked(true) }
+        b.btnRotate.isVisible = !tv
+        b.btnLock.isVisible = !tv
         b.lockPill.setOnClickListener { setLocked(false) }
 
         b.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -623,7 +631,76 @@ class VideoPlayerActivity : AppCompatActivity() {
         if (locked || isInPip() || b.panelRoot.isVisible) return
         setControlsVisible(true)
         handler.removeCallbacks(hideControls)
-        handler.postDelayed(hideControls, 3_500)
+        handler.postDelayed(hideControls, if (remote) 6_000 else 3_500)
+        if (remote && !b.controls.hasFocus()) b.btnPlay.requestFocus()
+    }
+
+    // ------------------------------------------------------------------ remote control / keyboard
+
+    private val seekRepeat = KeyRepeat()
+    /** Key whose press we handled: its release must not reach a button that appeared meanwhile. */
+    private var handledKey = 0
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == handledKey) { handledKey = 0; return true }
+        if (event.action == KeyEvent.ACTION_DOWN && onRemoteKey(event)) { handledKey = event.keyCode; return true }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun onRemoteKey(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        val first = event.repeatCount == 0
+        when (key) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> if (first) togglePlay()
+            KeyEvent.KEYCODE_MEDIA_PLAY -> if (first && !isPlaying) togglePlay()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (first && isPlaying) togglePlay()
+            KeyEvent.KEYCODE_MEDIA_STOP -> if (first) finish()
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (seekRepeat.accept(event)) doubleTapSeek(forward = true)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> if (seekRepeat.accept(event)) doubleTapSeek(forward = false)
+            KeyEvent.KEYCODE_MEDIA_NEXT -> if (first) playNext()
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (first) playPrevious()
+            else -> return onArrowKey(event)
+        }
+        return true
+    }
+
+    private fun onArrowKey(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        val back = key == KeyEvent.KEYCODE_DPAD_LEFT
+        val sideways = back || key == KeyEvent.KEYCODE_DPAD_RIGHT
+        val ok = Tv.isOk(key)
+        if (!ok && !sideways && key != KeyEvent.KEYCODE_DPAD_UP && key != KeyEvent.KEYCODE_DPAD_DOWN &&
+            key != KeyEvent.KEYCODE_MENU) return false
+        if (b.panelRoot.isVisible) return false // normal movement between the options
+        if (locked) {
+            if (ok && b.lockPill.isVisible && event.repeatCount == 0) setLocked(false) else showLockPill()
+            return true
+        }
+        if (key == KeyEvent.KEYCODE_MENU) { openMorePanel(); return true }
+        if (controlsVisible) {
+            if (sideways && b.seekBar.isFocused) {
+                if (seekRepeat.accept(event)) seekBy(if (back) -prefs.skipMs else prefs.skipMs)
+                showControls()
+                return true
+            }
+            showControls() // keep them on screen while the user moves around
+            return false
+        }
+        // Only the picture is showing: Left/Right skip, OK pauses, anything else brings the controls.
+        when {
+            sideways -> if (seekRepeat.accept(event)) doubleTapSeek(forward = !back)
+            ok -> if (event.repeatCount == 0) { togglePlay(); showControls() }
+            else -> showControls()
+        }
+        return true
+    }
+
+    /** After (re)building the side panel: select its current option, unless +/- is being pressed. */
+    private fun focusPanel() {
+        if (!remote || b.panelFooter.hasFocus()) return
+        val rows = (0 until b.panelContent.childCount).map { b.panelContent.getChildAt(it) }
+        val target = rows.firstOrNull { it.tag == SELECTED_ROW } ?: rows.firstOrNull()
+        target?.post { target.requestFocus() }
     }
 
     private fun setLocked(lock: Boolean) {
@@ -672,6 +749,7 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun setupPanel() {
         b.panelScrim.setOnClickListener { closePanel() }
+        b.panelScrim.isFocusable = false
     }
 
     private fun preparePanel() {
@@ -718,7 +796,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         row.meta.text = meta
         if (selected != null) {
             row.radio.setImageResource(if (selected) R.drawable.radio_on else R.drawable.radio_off)
-            if (selected) row.root.setBackgroundResource(R.drawable.bg_row_selected)
+            if (selected) { row.root.setBackgroundResource(R.drawable.bg_row_selected); row.root.tag = SELECTED_ROW }
         } else {
             row.radio.isVisible = false
             row.label.setPadding(0, 0, 0, 0)
@@ -762,7 +840,8 @@ class VideoPlayerActivity : AppCompatActivity() {
                     addOption(t.name, selected = t.selected) { e?.selectSubtitleTrack(t.id); handler.postDelayed({ renderPanelTab() }, 200) }
                 }
                 addOption("Load subtitle file (SRT, ASS, VTT…)", iconRes = R.drawable.ic_plus) {
-                    pickSubtitle.launch(arrayOf("*/*"))
+                    runCatching { pickSubtitle.launch(arrayOf("*/*")) }
+                        .onFailure { showToast(getString(R.string.no_file_picker)) }
                 }
                 setFooter("Subtitle delay", subtitleDelayMs) { d -> changeDelay(audio = false, d) }
             }
@@ -775,6 +854,7 @@ class VideoPlayerActivity : AppCompatActivity() {
                 setFooter(null)
             }
         }
+        focusPanel()
     }
 
     private fun openMorePanel() {
@@ -795,6 +875,7 @@ class VideoPlayerActivity : AppCompatActivity() {
         addOption("Aspect ratio", aspectModes.getOrElse(aspectIndex) { "Fit" }) { cycleAspect(); openMorePanel() }
         addOption("Repeat this video", if (repeatOne) "On" else "Off") { repeatOne = !repeatOne; openMorePanel() }
         addOption("Media info") { showMediaInfo() }
+        focusPanel()
     }
 
     /** Copies the picked file (SRT, ASS/SSA, VTT, SUB, SMI, TXT...) to cache so libVLC can read it. */
@@ -1150,6 +1231,7 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val SELECTED_ROW = "selected"
         private const val ACTION_PIP_TOGGLE = "com.powerplayer.PIP_TOGGLE"
 
         fun start(context: Context, items: List<MediaItem>, index: Int) {

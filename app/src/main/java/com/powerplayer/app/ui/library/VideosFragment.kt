@@ -41,7 +41,7 @@ class VideosFragment : LibraryFragment() {
     override fun onResume() {
         super.onResume()
         // Coming back from the player: positions changed.
-        if (::videoAdapter.isInitialized) { render(); videoAdapter.notifyDataSetChanged() }
+        if (::videoAdapter.isInitialized) { render(); refreshSelectionRows() }
     }
 
     private fun currentList(): List<MediaItem> {
