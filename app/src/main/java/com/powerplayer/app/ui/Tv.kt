@@ -89,7 +89,9 @@ class FocusRing private constructor(private val activity: Activity) : Drawable()
 
     private fun ring(canvas: Canvas, width: Float, color: Int) {
         val inset = 2.5f * dp
-        val radius = minOf(14 * dp, bounds.height() / 2f)
+        // Square views here are round buttons.
+        val round = kotlin.math.abs(bounds.width() - bounds.height()) < 4 * dp
+        val radius = if (round) bounds.height() / 2f else minOf(14 * dp, bounds.height() / 2f)
         line.strokeWidth = width
         line.color = color
         canvas.drawRoundRect(

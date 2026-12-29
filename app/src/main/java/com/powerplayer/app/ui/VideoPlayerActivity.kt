@@ -629,10 +629,12 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     private fun showControls() {
         if (locked || isInPip() || b.panelRoot.isVisible) return
+        val appearing = !controlsVisible || !b.controls.isVisible
         setControlsVisible(true)
         handler.removeCallbacks(hideControls)
         handler.postDelayed(hideControls, if (remote) 6_000 else 3_500)
-        if (remote && !b.controls.hasFocus()) b.btnPlay.requestFocus()
+        // Always start on Play: Android itself would pick the first button, which is Back.
+        if (remote && (appearing || !b.controls.hasFocus())) b.btnPlay.requestFocus()
     }
 
     // ------------------------------------------------------------------ remote control / keyboard

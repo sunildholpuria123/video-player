@@ -93,6 +93,7 @@ abstract class LibraryFragment : Fragment() {
         val granted = main == null || (if (isVideoTab) main.hasVideoPermission() else main.hasAudioPermission())
         val limited = isVideoTab && main?.hasLimitedVideoAccess() == true
         b.emptyView.isVisible = empty || !granted
+        b.list.isFocusable = !empty // an empty list would swallow the remote's selection
         b.btnGrant.isVisible = !granted
         when {
             granted -> b.emptyText.setText(R.string.empty_list)

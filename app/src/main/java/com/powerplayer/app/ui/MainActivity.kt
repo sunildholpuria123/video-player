@@ -172,7 +172,12 @@ class MainActivity : AppCompatActivity() {
             val focus = currentFocus
             back.isEnabled = focus != null && !b.root.isInTouchMode && !inTabs(focus)
         }
-        b.root.viewTreeObserver.addOnGlobalFocusChangeListener { _, _ -> update() }
+        b.root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            // Coming down from the content: land on the open tab, not on whichever is nearest.
+            if (old != null && new != null && !b.root.isInTouchMode && inTabs(new) && !inTabs(old) &&
+                new.id != b.bottomNav.selectedItemId) focusTabs()
+            update()
+        }
         b.root.viewTreeObserver.addOnTouchModeChangeListener { update() }
     }
 
