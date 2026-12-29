@@ -155,6 +155,15 @@ class MainActivity : AppCompatActivity() {
         if (event.action == KeyEvent.ACTION_DOWN && !b.root.isInTouchMode) {
             val focus = currentFocus
             if (event.keyCode == KeyEvent.KEYCODE_MENU) { focusTabs(); return true }
+            // At either end of the tabs, stay there instead of jumping up into the page.
+            if (focus != null && inTabs(focus)) {
+                val next = when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> focus.focusSearch(View.FOCUS_LEFT)
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> focus.focusSearch(View.FOCUS_RIGHT)
+                    else -> focus
+                }
+                if (next == null || !inTabs(next)) return true
+            }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && focus !is EditText &&
                 !inTabs(focus) && focus.focusSearch(View.FOCUS_LEFT).let { it == null || it == focus || inTabs(it) }
             ) { focusTabs(); return true }
