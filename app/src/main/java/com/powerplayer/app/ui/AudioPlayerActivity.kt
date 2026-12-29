@@ -198,6 +198,13 @@ class AudioPlayerActivity : AppCompatActivity() {
         b.art.scaleType = ImageView.ScaleType.CENTER_INSIDE
         b.art.setImageResource(R.drawable.ic_music_note_art)
         b.art.setPadding(dp(96), dp(96), dp(96), dp(96))
+        // Wide screens leave little room for the cover: keep the note inside it.
+        b.art.post {
+            if (b.art.scaleType == ImageView.ScaleType.CENTER_INSIDE && b.art.height in 1 until dp(320)) {
+                val p = b.art.height / 4
+                b.art.setPadding(p, p, p, p)
+            }
+        }
         item ?: return animateBg(DEFAULT_BG)
         lifecycleScope.launch {
             val bmp = ArtLoader.load(this@AudioPlayerActivity, item)
