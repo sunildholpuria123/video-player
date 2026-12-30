@@ -66,6 +66,8 @@ class AudioPlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityAudioPlayerBinding.inflate(layoutInflater)
         setContentView(b.root)
+        FocusRing.attach(this)
+        b.btnPlay.post { if (!b.root.isInTouchMode) b.btnPlay.requestFocus() } // remote: start on Play
         prefs = PlayerPrefs(this)
         b.title.isSelected = true // marquee
 
@@ -128,8 +130,20 @@ class AudioPlayerActivity : AppCompatActivity() {
         service = null
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        AudioPlaybackService.handleVolumeKey(event) || super.dispatchKeyEvent(event)
+    private val seekRepeat = KeyRepeat()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (AudioPlaybackService.handleVolumeKey(event)) return true
+        // Remote on the seek bar: Left/Right move 10 seconds.
+        val back = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+        if (b.seekBar.isFocused && (back || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (event.action == KeyEvent.ACTION_DOWN && seekRepeat.accept(event)) service?.let {
+                it.seekTo((it.state.value.positionMs + if (back) -10_000 else 10_000).coerceAtLeast(0))
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     private fun render(st: AudioState) {
         val item = st.item
@@ -184,6 +198,13 @@ class AudioPlayerActivity : AppCompatActivity() {
         b.art.scaleType = ImageView.ScaleType.CENTER_INSIDE
         b.art.setImageResource(R.drawable.ic_music_note_art)
         b.art.setPadding(dp(96), dp(96), dp(96), dp(96))
+        // Wide screens leave little room for the cover: keep the note inside it.
+        b.art.post {
+            if (b.art.scaleType == ImageView.ScaleType.CENTER_INSIDE && b.art.height in 1 until dp(320)) {
+                val p = b.art.height / 4
+                b.art.setPadding(p, p, p, p)
+            }
+        }
         item ?: return animateBg(DEFAULT_BG)
         lifecycleScope.launch {
             val bmp = ArtLoader.load(this@AudioPlayerActivity, item)

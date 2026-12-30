@@ -2,8 +2,10 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/row"
     android:layout_width="match_parent"
     android:layout_height="56dp"
+    android:nextFocusRight="@+id/btnRemove"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:orientation="horizontal">
@@ -34,6 +36,7 @@
     <ImageButton
         android:id="@+id/btnRemove"
         style="@style/PlainIconButton"
+        android:nextFocusLeft="@id/row"
         android:contentDescription="Remove"
         android:src="@drawable/ic_close"
         app:tint="?attr/ppMuted" />

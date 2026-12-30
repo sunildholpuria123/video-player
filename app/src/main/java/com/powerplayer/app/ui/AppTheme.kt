@@ -16,6 +16,7 @@ object AppTheme {
         val accent = when (prefs.accent) { 1 -> R.style.Accent_Blue; 2 -> R.style.Accent_Green; else -> R.style.Accent_Orange }
         activity.theme.applyStyle(accent, true)
         if (prefs.pureBlack) activity.theme.applyStyle(R.style.Ground_PureBlack, true)
+        if (Tv.isTv(activity)) activity.theme.applyStyle(R.style.TvHighlight, true)
         if (seasonBackground) activity.theme.applyStyle(
             when (prefs.accent) {
                 1 -> R.style.SeasonBackground_Blue

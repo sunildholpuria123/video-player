@@ -47,6 +47,7 @@ class DuplicatesActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         b = ActivityDuplicatesBinding.inflate(layoutInflater)
         setContentView(b.root)
+        FocusRing.attach(this)
         b.btnBack.setOnClickListener { finish() }
         b.list.layoutManager = LinearLayoutManager(this)
         b.list.adapter = adapter

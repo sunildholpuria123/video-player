@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.AttributeSet
 import android.view.View
+import com.powerplayer.app.ui.Tv
 import java.util.Calendar
 import kotlin.math.max
 
@@ -25,6 +26,7 @@ class SeasonBackgroundView @JvmOverloads constructor(
 
     private val scenes = SeasonScenes()
     private val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val tv = Tv.isTv(context)
     private var season = Season.WINTER
     private var theme = 0
     private var moving = false
@@ -69,7 +71,8 @@ class SeasonBackgroundView @JvmOverloads constructor(
         val today = Calendar.getInstance()
         season = Season.of(today)
         theme = Season.themeOf(today.timeInMillis)
-        moving = !power.isPowerSaveMode && animationsOn()
+        // TV boxes have weak graphics chips: a still picture keeps the remote quick there.
+        moving = !tv && !power.isPowerSaveMode && animationsOn()
     }
 
     private fun animationsOn() = if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()

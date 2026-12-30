@@ -10,6 +10,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.view.KeyEvent
+import android.view.View
+import android.widget.EditText
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import android.widget.ImageView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -116,6 +120,8 @@ class MainActivity : AppCompatActivity() {
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
         b.seasonBackground.isVisible = seasons
+        FocusRing.attach(this)
+        setupRemote()
 
         b.bottomNav.setOnItemSelectedListener { switchTo(it.itemId); true }
         b.bottomNav.setOnItemReselectedListener { }
@@ -142,8 +148,53 @@ class MainActivity : AppCompatActivity() {
         service = null
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        AudioPlaybackService.handleVolumeKey(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (AudioPlaybackService.handleVolumeKey(event)) return true
+        // Remote: Menu, or Left where there is nothing further left, jumps to the bottom tabs, so
+        // nobody has to scroll through a long list to reach them.
+        if (event.action == KeyEvent.ACTION_DOWN && !b.root.isInTouchMode) {
+            val focus = currentFocus
+            if (event.keyCode == KeyEvent.KEYCODE_MENU) { focusTabs(); return true }
+            // At either end of the tabs, stay there instead of jumping up into the page.
+            if (focus != null && inTabs(focus)) {
+                val next = when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> focus.focusSearch(View.FOCUS_LEFT)
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> focus.focusSearch(View.FOCUS_RIGHT)
+                    else -> focus
+                }
+                if (next == null || !inTabs(next)) return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && focus !is EditText &&
+                !inTabs(focus) && focus.focusSearch(View.FOCUS_LEFT).let { it == null || it == focus || inTabs(it) }
+            ) { focusTabs(); return true }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Remote: Back goes from the content to the tabs first, and only then leaves the app. */
+    private fun setupRemote() {
+        val back = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = focusTabs()
+        }
+        onBackPressedDispatcher.addCallback(this, back)
+        fun update() {
+            val focus = currentFocus
+            back.isEnabled = focus != null && !b.root.isInTouchMode && !inTabs(focus)
+        }
+        b.root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            // Coming down from the content: land on the open tab, not on whichever is nearest.
+            if (old != null && new != null && !b.root.isInTouchMode && inTabs(new) && !inTabs(old) &&
+                new.id != b.bottomNav.selectedItemId) focusTabs()
+            update()
+        }
+        b.root.viewTreeObserver.addOnTouchModeChangeListener { update() }
+    }
+
+    private fun focusTabs() {
+        b.bottomNav.findViewById<View>(b.bottomNav.selectedItemId)?.requestFocus()
+    }
+
+    private fun inTabs(view: View): Boolean = generateSequence(view) { it.parent as? View }.any { it === b.bottomNav }
 
     private fun bindAudio() {
         if (!bound) bound = bindService(Intent(this, AudioPlaybackService::class.java), connection, BIND_AUTO_CREATE)
@@ -206,7 +257,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
-    fun openFilePicker() = openFile.launch(arrayOf("video/*", "audio/*", "application/*"))
+    fun openFilePicker() {
+        runCatching { openFile.launch(arrayOf("video/*", "audio/*", "application/*")) }
+            .onFailure { Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show() }
+    }
 
     private fun renderMini(st: AudioState) {
         val item = st.item
