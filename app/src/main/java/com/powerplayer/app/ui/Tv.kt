@@ -17,6 +17,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import androidx.appcompat.app.AppCompatActivity
 
 /** Android TV, TV boxes and remote controls. */
 object Tv {
@@ -33,8 +34,33 @@ object Tv {
             !pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER)
     }
 
+    /**
+     * On TVs everything is sized so that the screen is [HEIGHT_DP] dp high: about 1.2 times the
+     * normal TV size, readable from the sofa. It goes by the real pixels, as many cheap boxes
+     * report a wrong screen density and would show tiny or huge text.
+     */
+    fun sized(base: Context): Context {
+        if (!isTv(base)) return base
+        val metrics = base.resources.displayMetrics
+        val height = minOf(metrics.widthPixels, metrics.heightPixels)
+        if (height <= 0) return base
+        val config = Configuration(base.resources.configuration)
+        config.densityDpi = height * 160 / HEIGHT_DP
+        config.screenWidthDp = metrics.widthPixels * 160 / config.densityDpi
+        config.screenHeightDp = metrics.heightPixels * 160 / config.densityDpi
+        config.smallestScreenWidthDp = minOf(config.screenWidthDp, config.screenHeightDp)
+        return base.createConfigurationContext(config)
+    }
+
+    private const val HEIGHT_DP = 450
+
     fun isOk(keyCode: Int) = keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
         keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+}
+
+/** Every screen of the app: bigger on TVs (see [Tv.sized]). */
+abstract class BaseActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(Tv.sized(newBase))
 }
 
 /** Limits a held arrow key to a few seeks a second. */
@@ -65,7 +91,13 @@ class FocusRing private constructor(private val activity: Activity) : Drawable()
         val view = activity.currentFocus?.takeIf { !it.isInTouchMode && it.isShown }
         // A focused view that fills the screen is a list or page, not something to press.
         val show = view != null && view.getGlobalVisibleRect(now) && now.height() < decor.height * 0.7f
-        if (show) { val gap = (2 * dp).toInt(); now.inset(-gap, -gap); now.intersect(0, 0, decor.width, decor.height) }
+        if (show) {
+            val gap = (2 * dp).toInt()
+            // Rows without side padding (Settings): keep the ring off the first letter.
+            val side = if (view is ViewGroup && view.paddingLeft < 6 * dp && now.width() > 5 * now.height()) (10 * dp).toInt() else gap
+            now.inset(-side, -gap)
+            now.intersect(0, 0, decor.width, decor.height)
+        }
         else now.setEmpty()
         if (now != bounds) { bounds = now; decor.invalidate() }
         return true

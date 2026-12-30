@@ -28,7 +28,6 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.WindowCompat
@@ -61,7 +60,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
-class VideoPlayerActivity : AppCompatActivity() {
+class VideoPlayerActivity : BaseActivity() {
 
     private lateinit var b: ActivityVideoPlayerBinding
     /** Active engine: ExoPlayer first, VLC as fallback (see [EnginePicker]). */

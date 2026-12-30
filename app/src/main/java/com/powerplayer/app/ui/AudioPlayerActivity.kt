@@ -13,7 +13,6 @@ import android.view.KeyEvent
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -35,7 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class AudioPlayerActivity : AppCompatActivity() {
+class AudioPlayerActivity : BaseActivity() {
 
     private lateinit var b: ActivityAudioPlayerBinding
     private lateinit var prefs: PlayerPrefs
@@ -173,7 +172,7 @@ class AudioPlayerActivity : AppCompatActivity() {
 
         b.toolSpeedValue.text = Format.speed(st.speed)
         b.toolEqValue.text = service?.equalizerPresets?.getOrNull(st.eqPreset) ?: "Off"
-        b.toolQueueValue.text = "${(service?.upNext()?.size ?: 1) - 1}"
+        b.toolQueueValue.text = "${((service?.upNext()?.size ?: 1) - 1).coerceAtLeast(0)}"
         if (st.sleepAtMs > 0) {
             val left = (st.sleepAtMs - System.currentTimeMillis()).coerceAtLeast(0)
             b.toolSleepValue.text = Format.time(left)
