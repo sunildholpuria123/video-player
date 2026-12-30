@@ -172,7 +172,7 @@ class AudioPlayerActivity : BaseActivity() {
 
         b.toolSpeedValue.text = Format.speed(st.speed)
         b.toolEqValue.text = service?.equalizerPresets?.getOrNull(st.eqPreset) ?: "Off"
-        b.toolQueueValue.text = "${(service?.upNext()?.size ?: 1) - 1}"
+        b.toolQueueValue.text = "${((service?.upNext()?.size ?: 1) - 1).coerceAtLeast(0)}"
         if (st.sleepAtMs > 0) {
             val left = (st.sleepAtMs - System.currentTimeMillis()).coerceAtLeast(0)
             b.toolSleepValue.text = Format.time(left)

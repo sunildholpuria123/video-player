@@ -91,7 +91,13 @@ class FocusRing private constructor(private val activity: Activity) : Drawable()
         val view = activity.currentFocus?.takeIf { !it.isInTouchMode && it.isShown }
         // A focused view that fills the screen is a list or page, not something to press.
         val show = view != null && view.getGlobalVisibleRect(now) && now.height() < decor.height * 0.7f
-        if (show) { val gap = (2 * dp).toInt(); now.inset(-gap, -gap); now.intersect(0, 0, decor.width, decor.height) }
+        if (show) {
+            val gap = (2 * dp).toInt()
+            // Rows without side padding (Settings): keep the ring off the first letter.
+            val side = if (view is ViewGroup && view.paddingLeft < 6 * dp && now.width() > 5 * now.height()) (10 * dp).toInt() else gap
+            now.inset(-side, -gap)
+            now.intersect(0, 0, decor.width, decor.height)
+        }
         else now.setEmpty()
         if (now != bounds) { bounds = now; decor.invalidate() }
         return true
