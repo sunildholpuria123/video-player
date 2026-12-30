@@ -6,7 +6,6 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -31,7 +30,7 @@ import kotlinx.coroutines.withContext
  * The best copy of each title (highest resolution, then largest) is suggested to keep; every
  * other copy starts ticked. At least one copy of each title is always kept.
  */
-class DuplicatesActivity : AppCompatActivity() {
+class DuplicatesActivity : BaseActivity() {
 
     private lateinit var b: ActivityDuplicatesBinding
     private var videoGroups: List<DuplicateFinder.Group> = emptyList()

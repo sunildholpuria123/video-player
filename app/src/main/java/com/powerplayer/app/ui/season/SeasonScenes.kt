@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -19,8 +20,13 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Draws the 24 season backgrounds from the design canvas on a 390 × 844 frame. Every scene is a
- * pure function of time, so any moment can be drawn on its own and nothing has to be simulated.
+ * Draws the 24 season backgrounds from the design canvas on a 390 × 844 frame, or a wider one for
+ * TVs. Every scene is a pure function of time, so any moment can be drawn on its own and nothing
+ * has to be simulated.
+ *
+ * Wide frames keep every object's size. Skies, hills and fields run on by themselves; [many]
+ * scales the number of particles and plants; single objects are placed with [sx] (same relative
+ * place), [mid] or [right] (moved as a group). At the phone width all of these change nothing.
  */
 class SeasonScenes {
 
@@ -32,6 +38,16 @@ class SeasonScenes {
     private val path = Path()
     private val rect = RectF()
     private var scene = 0
+    /** Frame width; [BASE_W] on phones. */
+    private var W = BASE_W
+    private val spread get() = W / BASE_W
+    private val wide get() = W > BASE_W
+    private val mid get() = (W - BASE_W) / 2
+    private val right get() = W - BASE_W
+    /** How many phone-wide tiles cover the frame. */
+    private val tiles get() = ceil(spread - 0.01).toInt()
+    private fun many(n: Int) = (n * spread).roundToInt()
+    private fun sx(x: Double) = x * spread
     private val skies = HashMap<Int, Shader>()
     private val glows = HashMap<Int, Shader>()
     private val bands = HashMap<Int, Shader>()
@@ -39,9 +55,11 @@ class SeasonScenes {
     /**
      * @param t seconds
      * @param dim adds the dark layer that keeps text on top readable
+     * @param frameWidth width of the frame when its height is [H]
      */
-    fun draw(canvas: Canvas, season: Season, theme: Int, t: Double, dim: Boolean) {
+    fun draw(canvas: Canvas, season: Season, theme: Int, t: Double, dim: Boolean, frameWidth: Double = BASE_W) {
         c = canvas
+        W = frameWidth
         scene = season.ordinal * Season.THEMES + theme
         when (scene) {
             0 -> snowfall(t); 1 -> foggyMorning(t); 2 -> kites(t)
@@ -137,6 +155,10 @@ class SeasonScenes {
         for (i in p.indices step 2) if (i == 0) move(p[0], p[1]) else to(p[i], p[i + 1])
     }
 
+    private inline fun shifted(dx: Double, draw: () -> Unit) {
+        c.save(); c.translate(dx.toFloat(), 0f); draw(); c.restore()
+    }
+
     private fun deg(rad: Double) = (rad * 180 / PI).toFloat()
 
     private inline fun at(x: Double, y: Double, rot: Double, s: Double, draw: () -> Unit) {
@@ -164,7 +186,7 @@ class SeasonScenes {
 
     private fun stars(t: Double, n: Int, maxY: Double, seed: Int) {
         val r = SeasonRandom(seed)
-        for (i in 0 until n) {
+        for (i in 0 until many(n)) {
             val x = r.next() * W; val y = r.next() * maxY
             val s = 0.5 + r.next() * 1.1; val p = r.next() * TAU; val v = 0.6 + r.next() * 1.4
             disc(x, y, s, rgba(WHITE, 0.35 + 0.4 * (0.5 + 0.5 * sin(t * v + p))))
@@ -178,7 +200,7 @@ class SeasonScenes {
     ) {
         val r = SeasonRandom(seed)
         val m = 30.0
-        for (i in 0 until n) {
+        for (i in 0 until many(n)) {
             val x0 = r.next() * (W + 2 * m); val y0 = r.next() * (H + 2 * m)
             val k = 0.55 + r.next() * 0.9; val p = r.next() * TAU; val q = r.next()
             draw(wrap(x0 + vx * k * t, W + 2 * m) - m, wrap(y0 + vy * k * t, H + 2 * m) - m, k, p, q, i)
@@ -197,7 +219,7 @@ class SeasonScenes {
     }
 
     private fun fog(t: Double, y: Double, h: Double, k: Int, a: Double, v: Double, p: Double) {
-        for (i in 0 until 4) {
+        for (i in 0 until ((W + 380) / 190).toInt()) {
             c.save()
             c.translate((wrap(i * 190 + t * v + p, W + 380) - 190).toFloat(), (y + sin(t * 0.2 + i) * 8).toFloat())
             c.scale(2.6f, 1f); glow(0.0, 0.0, h, k, a); c.restore()
@@ -242,32 +264,42 @@ class SeasonScenes {
     private fun snowfall(t: Double) {
         sky(s(0.0, 0x0B1730), s(0.55, 0x24406B), s(1.0, 0x5E7FA6))
         stars(t, 50, 330.0, 1)
-        glow(300.0, 130.0, 120.0, 0xD6E4FF, 0.4); disc(300.0, 130.0, 24.0, rgb(0xEAF1FF))
-        peak(70.0, 400.0, 190.0, 700.0, 0x2F4C78, 0xC9DAF2); peak(230.0, 340.0, 230.0, 700.0, 0x2F4C78, 0xC9DAF2); peak(370.0, 420.0, 170.0, 700.0, 0x2F4C78, 0xC9DAF2)
-        peak(10.0, 520.0, 170.0, 760.0, 0x1E3459, 0x9DB6D8); peak(170.0, 500.0, 180.0, 760.0, 0x1E3459, 0x9DB6D8); peak(330.0, 530.0, 190.0, 760.0, 0x1E3459, 0x9DB6D8)
+        glow(sx(300.0), 130.0, 120.0, 0xD6E4FF, 0.4); disc(sx(300.0), 130.0, 24.0, rgb(0xEAF1FF))
+        for (k in 0 until tiles) shifted(k * 390.0) {
+            val up = k * 53 % 90.0 // so the ranges don't repeat
+            peak(70.0, 400.0 + up, 190.0, 700.0, 0x2F4C78, 0xC9DAF2); peak(230.0, 340.0 + up, 230.0, 700.0, 0x2F4C78, 0xC9DAF2); peak(370.0, 420.0 - up, 170.0, 700.0, 0x2F4C78, 0xC9DAF2)
+        }
+        for (k in 0 until tiles) shifted(k * 390.0) {
+            val up = k * 37 % 60.0
+            peak(10.0, 520.0 + up, 170.0, 760.0, 0x1E3459, 0x9DB6D8); peak(170.0, 500.0 - up, 180.0, 760.0, 0x1E3459, 0x9DB6D8); peak(330.0, 530.0 + up, 190.0, 760.0, 0x1E3459, 0x9DB6D8)
+        }
         hill(700.0, 16.0, 0.013, 1.0, 0xB9CCE6); hill(752.0, 12.0, 0.017, 3.0, 0xDCE7F6)
-        pine(44.0, 742.0, 84.0, 0x17294A); pine(84.0, 752.0, 60.0, 0x17294A); pine(330.0, 748.0, 96.0, 0x17294A); pine(292.0, 756.0, 64.0, 0x17294A)
+        for (k in 0 until tiles) shifted(k * 390.0 + k % 2 * 60) {
+            pine(44.0, 742.0, 84.0, 0x17294A); pine(84.0, 752.0, 60.0, 0x17294A); pine(330.0, 748.0, 96.0, 0x17294A); pine(292.0, 756.0, 64.0, 0x17294A)
+        }
         drift(t, 90, 4, 7.0, 42.0) { x, y, k, p, _, _ -> disc(x + sin(t * 0.8 + p) * 10, y, 1 + k * 1.5, rgba(WHITE, 0.35 + k * 0.35)) }
     }
 
     private fun foggyMorning(t: Double) {
         sky(s(0.0, 0x4F6076), s(0.5, 0x94948F), s(1.0, 0x6B6558))
-        glow(260.0, 290.0, 190.0, 0xFFE2B2, 0.55); disc(260.0, 290.0, 30.0, rgba(0xFFECCC, 0.9))
+        glow(sx(260.0), 290.0, 190.0, 0xFFE2B2, 0.55); disc(sx(260.0), 290.0, 30.0, rgba(0xFFECCC, 0.9))
         hill(520.0, 14.0, 0.012, 2.0, 0x7C8083)
-        for (i in 0 until 3) {
-            val x = TREES[i * 2]; val y = TREES[i * 2 + 1]
+        for (n in 0 until 3 * tiles) {
+            val i = n % 3; val x = TREES[i * 2] + n / 3 * 430; val y = TREES[i * 2 + 1]
             box(x - 2, y - 40, 4.0, 50.0, rgb(0x6A6F73)); oval(x, y - 56, 30.0 - i * 4, 32.0, rgb(0x6A6F73))
         }
         fog(t, 540.0, 90.0, 0xDEDED8, 0.55, 9.0, 0.0)
         hill(620.0, 10.0, 0.016, 5.0, 0x55574F)
         val dark = rgb(0x3E4039)
+        shifted(right * 0.8) {
         box(300.0, 470.0, 5.0, 290.0, dark)
         oval(302.0, 470.0, 34.0, 30.0, dark); oval(276.0, 490.0, 34.0, 30.0, dark); oval(326.0, 480.0, 34.0, 30.0, dark); oval(304.0, 444.0, 34.0, 30.0, dark)
+        }
         fog(t, 650.0, 100.0, 0xD6D4CA, 0.5, -13.0, 120.0)
         hill(740.0, 8.0, 0.02, 1.0, 0x33352D)
         fog(t, 770.0, 70.0, 0xC8C6BC, 0.35, 17.0, 60.0)
         for (i in 0 until 5) {
-            val x = wrap(t * 16 + i * 26, W + 200) - 100
+            val x = wrap(t * 16 + i * 26 + mid, W + 200) - 100
             val y = 210 + (if (i % 2 == 1) i * 9 else -i * 4) + sin(t + i) * 4
             val f = sin(t * 5 + i) * 5
             stroked(rgba(0x30343A, 0.7), 1.8) { move(x - 9, y - f); curve(x - 4, y - 3, x, y); curve(x + 4, y - 3, x + 9, y - f) }
@@ -276,13 +308,14 @@ class SeasonScenes {
 
     private fun kites(t: Double) {
         sky(s(0.0, 0x27336B), s(0.5, 0xB4577A), s(0.8, 0xF0965C), s(1.0, 0x7A3B45))
-        glow(110.0, 610.0, 220.0, 0xFFCE82, 0.6); disc(110.0, 610.0, 34.0, rgb(0xFFE0A3))
-        cloud(300 + sin(t * 0.05) * 20, 190.0, 0.8, 0xFFBEBE, 0.16); cloud(70 + sin(t * 0.04) * 20, 330.0, 1.0, 0xFFBEAA, 0.14)
-        for (i in 0 until 5) {
+        glow(sx(110.0), 610.0, 220.0, 0xFFCE82, 0.6); disc(sx(110.0), 610.0, 34.0, rgb(0xFFE0A3))
+        cloud(sx(300.0) + sin(t * 0.05) * 20, 190.0, 0.8, 0xFFBEBE, 0.16); cloud(sx(70.0) + sin(t * 0.04) * 20, 330.0, 1.0, 0xFFBEAA, 0.14)
+        for (n in 0 until if (wide) 10 else 5) {
+            val i = n % 5; val far = n / 5
             val a = rgb(KITE_COLORS[i * 2]); val b = rgb(KITE_COLORS[i * 2 + 1])
-            val x = KITES[i * 3] + sin(t * 0.7 + i * 2) * 18; val y = KITES[i * 3 + 1] + cos(t * 0.9 + i) * 12
-            stroked(rgba(WHITE, 0.3), 0.8) { move(x, y); curve(x + 10, y + 200, 60.0 + i * 66, 740.0) }
-            at(x, y, 0.35 * sin(t * 0.8 + i) + (if (i % 2 == 1) 0.25 else -0.2), KITES[i * 3 + 2]) {
+            val x = wrap(sx(KITES[i * 3]) + far * W * 0.43, W) + sin(t * 0.7 + i * 2) * 18; val y = KITES[i * 3 + 1] + far * 70 + cos(t * 0.9 + i) * 12
+            stroked(rgba(WHITE, 0.3), 0.8) { move(x, y); curve(x + 10, y + 200, if (wide) x + 120 - i * 50 else 60.0 + i * 66, 740.0) }
+            at(x, y, 0.35 * sin(t * 0.8 + i) + (if (i % 2 == 1) 0.25 else -0.2), KITES[i * 3 + 2] * (1 - far * 0.25)) {
                 poly(a, 0.0, -34.0, 28.0, 0.0, 0.0, 34.0, -28.0, 0.0)
                 poly(b, 0.0, -34.0, 28.0, 0.0, 0.0, 0.0); poly(b, 0.0, 34.0, -28.0, 0.0, 0.0, 0.0)
                 line(0.0, -34.0, 0.0, 34.0, rgba(0, 0.25), 1.0)
@@ -306,9 +339,10 @@ class SeasonScenes {
         stars(t, 90, 520.0, 6)
         hill(640.0, 12.0, 0.012, 1.0, 0x120F1E)
         val f = 0.85 + 0.1 * sin(t * 7) + 0.05 * sin(t * 13)
-        glow(195.0, 700.0, 330.0, 0xFF8228, 0.5 * f)
+        glow(195 + mid, 700.0, 330.0, 0xFF8228, 0.5 * f)
         hill(730.0, 6.0, 0.014, 4.0, 0x1A0E12)
-        glow(195.0, 740.0, 150.0, 0xFFAA46, 0.45 * f)
+        glow(195 + mid, 740.0, 150.0, 0xFFAA46, 0.45 * f)
+        shifted(mid) {
         for (i in LOGS.indices step 2) at(195 + LOGS[i] * 0.4, 752.0, LOGS[i + 1], 1.0) { box(-52.0, -7.0, 104.0, 13.0, rgb(0x4A2614)) }
         for (i in 0 until 4) {
             val w = FLAMES[i * 2]; val sw = sin(t * (5 + i) + i) * 7
@@ -326,6 +360,7 @@ class SeasonScenes {
             val start = r.next()
             val p = wrap(start + t * (0.06 + r.next() * 0.08), 1.0); val sp = (r.next() - 0.5) * 90
             disc(195 + sp * (0.3 + p * 1.9) + sin(t * 2 + i) * 10 * p, 700 - p * 640, 2.2 * (1 - p * 0.6), rgba(0xFFAA50, (1 - p) * 0.95))
+        }
         }
     }
 
@@ -350,28 +385,28 @@ class SeasonScenes {
         stars(t, 110, 560.0, 12)
         val p = wrap(t, 7.0) / 0.9
         if (p < 1) {
-            val x = 60 + p * 230; val y = 110 + p * 100
+            val x = sx(60.0) + p * 230; val y = 110 + p * 100
             pen.shader = linear(x, y, x - 70, y - 30, 0.0 to rgba(WHITE, 0.9 * (1 - p)), 1.0 to WHITE)
             line(x, y, x - 70, y - 30, rgb(WHITE), 2.0); pen.shader = null
         }
         hill(640.0, 20.0, 0.011, 2.0, 0x16384A)
         var r = SeasonRandom(5)
-        for (i in 0 until 15) pine(i * 28 + r.next() * 12, 690 + r.next() * 16, 90 + r.next() * 60, 0x0F2A3A)
+        for (i in 0 until many(15)) pine(i * 28 + r.next() * 12, 690 + r.next() * 16, 90 + r.next() * 60, 0x0F2A3A)
         hill(690.0, 10.0, 0.013, 4.0, 0x0F2A3A)
         r = SeasonRandom(8)
-        for (i in 0 until 9) pine(i * 50 + r.next() * 18 - 10, 800 + r.next() * 20, 150 + r.next() * 80, 0x07161F)
+        for (i in 0 until many(9)) pine(i * 50 + r.next() * 18 - 10, 800 + r.next() * 20, 150 + r.next() * 80, 0x07161F)
         hill(790.0, 8.0, 0.02, 1.0, 0x07161F)
     }
 
     private fun mustard(t: Double) {
         sky(s(0.0, 0x355C7D), s(0.5, 0x9DB4B8), s(0.64, 0xE8D9A0), s(1.0, 0x8A6A12))
-        glow(90.0, 420.0, 200.0, 0xFFF0BE, 0.6); disc(90.0, 420.0, 26.0, rgb(0xFFF3CF))
-        cloud(wrap(t * 5, 620.0) - 110, 190.0, 0.9, WHITE, 0.2); cloud(wrap(t * 3 + 300, 620.0) - 110, 280.0, 0.7, WHITE, 0.16)
+        glow(sx(90.0), 420.0, 200.0, 0xFFF0BE, 0.6); disc(sx(90.0), 420.0, 26.0, rgb(0xFFF3CF))
+        cloud(wrap(t * 5 + mid, W + 230) - 110, 190.0, 0.9, WHITE, 0.2); cloud(wrap(t * 3 + sx(300.0), W + 230) - 110, 280.0, 0.7, WHITE, 0.16)
         hill(520.0, 8.0, 0.02, 1.0, 0x6C8570); hill(545.0, 6.0, 0.014, 3.0, 0xB8961F)
         val r = SeasonRandom(2)
         for (row in 0 until 9) {
             val y = 566 + row * row * 3.6 + row * 6; val s = 0.35 + row * 0.13
-            val n = floor(46 - row * 3.4 + 0.5).toInt()
+            val n = many(floor(46 - row * 3.4 + 0.5).toInt())
             hill(y + 4, 3.0, 0.02, row.toDouble(), if (row % 2 == 0) 0xA98618 else 0x96780F)
             val k = rgb(if (row % 2 == 1) 0xF6CF2E else 0xFFE05A)
             for (i in 0 until n) {
@@ -386,11 +421,11 @@ class SeasonScenes {
 
     private fun dunes(t: Double) {
         sky(s(0.0, 0x5B2A4E), s(0.4, 0xD0603F), s(0.62, 0xF6B25E), s(1.0, 0x8C4A22))
-        glow(250.0, 400.0, 260.0, 0xFFE096, 0.6); disc(250.0, 400.0, 46.0, rgb(0xFFE9B5))
+        glow(sx(250.0), 400.0, 260.0, 0xFFE096, 0.6); disc(sx(250.0), 400.0, 46.0, rgb(0xFFE9B5))
         hill(540.0, 18.0, 0.011, 1.0, 0xC9763C); hill(600.0, 26.0, 0.009, 3.4, 0xA9592B)
         val k = rgb(0x5A2A1A)
         for (i in 0 until 3) {
-            val x = wrap(t * 5 + i * 52, W + 260) - 130
+            val x = wrap(t * 5 + i * 52 + mid, W + 260) - 130
             at(x, hillY(x, 600.0, 26.0, 0.009, 3.4) + sin(t * 3 + i), 0.0, 0.62) {
                 oval(0.0, -30.0, 24.0, 11.0, k); oval(-2.0, -42.0, 11.0, 10.0, k)
                 stroked(k, 7.0) { move(20.0, -32.0); curve(38.0, -24.0, 38.0, -54.0) }
@@ -406,8 +441,16 @@ class SeasonScenes {
 
     private fun mango(t: Double) {
         sky(s(0.0, 0x1E5B4A), s(0.5, 0x5F9A4C), s(1.0, 0xC9A83E))
-        glow(330.0, 60.0, 340.0, 0xFFF0A0, 0.55)
+        glow(sx(330.0), 60.0, 340.0, 0xFFF0A0, 0.55)
         drift(t, 26, 9, 4.0, -5.0) { x, y, k, p, _, _ -> disc(x, y, 10 + k * 16, rgba(0xFFFABE, 0.05 + 0.04 * sin(t * 0.6 + p))) }
+        mangoBranch(t)
+        // Wide: a second branch reaches in from the right.
+        if (wide) { c.save(); c.translate(W.toFloat(), 0f); c.scale(-1f, 1f); mangoBranch(t + 1); c.restore() }
+        hill(770.0, 10.0, 0.014, 2.0, 0x3C6B2C); hill(806.0, 8.0, 0.02, 4.0, 0x28501F)
+        drift(t, 7, 21, 9.0, 26.0) { x, y, _, p, _, _ -> at(x, y, t * 0.8 + p, 0.45) { leaf(60.0, 15.0, 0x4E9A45) } }
+    }
+
+    private fun mangoBranch(t: Double) {
         stroked(rgb(0x3B2414), 15.0) { move(-10.0, 60.0); curve(150.0, 40.0, 270.0, 130.0) }
         stroked(rgb(0x3B2414), 8.0) { move(130.0, 66.0); curve(210.0, 30.0, 400.0, 60.0) }
         val r = SeasonRandom(14)
@@ -431,8 +474,6 @@ class SeasonScenes {
                 }
             }
         }
-        hill(770.0, 10.0, 0.014, 2.0, 0x3C6B2C); hill(806.0, 8.0, 0.02, 4.0, 0x28501F)
-        drift(t, 7, 21, 9.0, 26.0) { x, y, _, p, _, _ -> at(x, y, t * 0.8 + p, 0.45) { leaf(60.0, 15.0, 0x4E9A45) } }
     }
 
     private fun branch(x: Double, y: Double, a: Double, l: Double, w: Double) {
@@ -444,17 +485,19 @@ class SeasonScenes {
 
     private fun gulmohar(t: Double) {
         sky(s(0.0, 0x3B2B63), s(0.5, 0xC65C63), s(1.0, 0xF2A968))
-        glow(80.0, 520.0, 280.0, 0xFFD696, 0.45)
+        glow(sx(80.0), 520.0, 280.0, 0xFFD696, 0.45)
         hill(690.0, 14.0, 0.012, 1.0, 0x7A3A4C)
-        branch(320.0, 860.0, -1.68, 150.0, 24.0)
         val r = SeasonRandom(31)
+        shifted(right * 0.85) {
+        branch(320.0, 860.0, -1.68, 150.0, 24.0)
         for (i in 0 until 420) {
             val a = r.next() * TAU; val d = sqrt(r.next())
             disc(262 + cos(a) * d * 268, 462 + sin(a) * d * 142 + sin(t * 0.8 + i) * 1.8, 7 + r.next() * 9, rgb(GULMOHAR[i % 4]))
         }
         for (i in 0 until 70) { val a = r.next() * TAU; val d = sqrt(r.next()); disc(262 + cos(a) * d * 250, 450 + sin(a) * d * 125, 3.0, rgb(0xFFC46B)) }
+        }
         hill(800.0, 8.0, 0.018, 3.0, 0x3A1A28)
-        for (i in 0 until 60) oval(r.next() * W, 806 + r.next() * 34, 6.0, 2.6, rgb(if (i % 2 == 0) 0xD8372A else 0xF26A35))
+        for (i in 0 until many(60)) oval(r.next() * W, 806 + r.next() * 34, 6.0, 2.6, rgb(if (i % 2 == 0) 0xD8372A else 0xF26A35))
         drift(t, 40, 17, -12.0, 30.0) { x, y, k, p, q, _ ->
             at(x + sin(t + p) * 16, y, t * 1.1 + p, 0.5 + k * 0.45) {
                 c.scale(1f, (0.55 + 0.4 * sin(t * 2 + p)).toFloat()); leaf(20.0, 11.0, if (q > 0.5) 0xF2502E else 0xFF8A4A)
@@ -464,21 +507,21 @@ class SeasonScenes {
 
     private fun beach(t: Double) {
         sky(s(0.0, 0x2A3F7A), s(0.36, 0xE06B5E), s(0.56, 0xFFC57A), s(1.0, 0x13344F))
-        glow(195.0, 440.0, 240.0, 0xFFE2A0, 0.65); disc(195.0, 440.0, 48.0, rgb(0xFFEFC4))
+        glow(195 + mid, 440.0, 240.0, 0xFFE2A0, 0.65); disc(195 + mid, 440.0, 48.0, rgb(0xFFEFC4))
         shaded(bands.getOrPut(2) { linear(0.0, 474.0, 0.0, 730.0, s(0.0, 0xE98F6A), s(0.35, 0x3F6E8E), s(1.0, 0x174A6B)) }) { c.drawRect(0f, 474f, W.toFloat(), 774f, fill) }
         val r = SeasonRandom(6)
         for (i in 0 until 60) {
             val v = r.next(); val y = 480 + v * v * 220; val w = (16 + v * 46) * (0.5 + 0.5 * sin(t * 1.4 + i))
-            val x = 195 + (r.next() - 0.5) * (70 + v * 210)
+            val x = 195 + mid + (r.next() - 0.5) * (70 + v * 210)
             line(x - w / 2, y, x + w / 2, y, rgba(0xFFE8B4, 0.5 * (1 - v * 0.6)), 1.4 + v * 1.6)
         }
-        at(wrap(t * 4, 520.0) - 60, 470 + sin(t) * 1.5, sin(t * 0.8) * 0.03, 0.8) {
+        at(wrap(t * 4 + right * 0.3, W + 130) - 60, 470 + sin(t) * 1.5, sin(t * 0.8) * 0.03, 0.8) {
             poly(rgb(0x33202C), -24.0, 0.0, 24.0, 0.0, 16.0, 10.0, -17.0, 10.0)
             poly(rgb(0xFFF1D8), 0.0, -46.0, 0.0, -3.0, 24.0, -3.0); poly(rgb(0xF0C9A0), -3.0, -38.0, -3.0, -3.0, -20.0, -3.0)
         }
         for (w in 0 until 3) shore(706 + w * 24 + sin(t * 0.7 + w) * 9, t + w * 2, SEA[w])
         shore(762 + sin(t * 0.7 + 2) * 7, t + 4, 0xD9A867)
-        palm(352.0, 830.0, 330.0, -70.0, t, 0x1F1A2A); palm(396.0, 840.0, 240.0, -36.0, t + 2, 0x1F1A2A)
+        palm(352 + right, 830.0, 330.0, -70.0, t, 0x1F1A2A); palm(396 + right, 840.0, 240.0, -36.0, t + 2, 0x1F1A2A)
     }
 
     private fun shore(y: Double, p: Double, k: Int) = filled(rgb(k)) {
@@ -492,8 +535,8 @@ class SeasonScenes {
         sky(s(0.0, 0x241B4B), s(0.6, 0x4B2A6B), s(1.0, 0x7A3565))
         val r = SeasonRandom(44)
         val life = 7.0
-        for (i in 0 until 9) {
-            val off = r.next() * life; val x = 30 + r.next() * 330; val y = 120 + r.next() * 600
+        for (i in 0 until if (wide) 20 else 9) {
+            val off = r.next() * life; val x = 30 + r.next() * (W - 60); val y = 120 + r.next() * 600
             val n = floor((t + off) / life).toInt(); val p = wrap(t + off, life) / life
             val k = HOLI[(i + n) % 6]; val a = min(1.0, p * 5) * (1 - p) * 0.62; val size = 50 + p * 150
             for (j in 0 until 5) { val an = j * 1.26 + i; val d = size * 0.42; glow(x + cos(an) * d, y + sin(an) * d * 0.8 - p * 26, size * 0.8, k, a * 0.62) }
@@ -509,20 +552,24 @@ class SeasonScenes {
     private fun fireflies(t: Double) {
         sky(s(0.0, 0x081A2C), s(0.55, 0x12403F), s(1.0, 0x1D4A2C))
         stars(t, 60, 380.0, 22)
-        glow(100.0, 170.0, 170.0, 0xFFF4C8, 0.4); disc(100.0, 170.0, 34.0, rgb(0xFFF3CC))
-        disc(90.0, 162.0, 6.0, rgba(0xD2BE8C, 0.35)); disc(112.0, 180.0, 8.0, rgba(0xD2BE8C, 0.3))
+        shifted(right * 0.15) {
+            glow(100.0, 170.0, 170.0, 0xFFF4C8, 0.4); disc(100.0, 170.0, 34.0, rgb(0xFFF3CC))
+            disc(90.0, 162.0, 6.0, rgba(0xD2BE8C, 0.35)); disc(112.0, 180.0, 8.0, rgba(0xD2BE8C, 0.3))
+        }
         hill(560.0, 22.0, 0.012, 1.0, 0x0F3433); hill(630.0, 16.0, 0.016, 3.0, 0x0B2827)
         val k = rgb(0x071C1B)
+        shifted(right * 0.85) {
         box(296.0, 420.0, 16.0, 260.0, k)
         oval(304.0, 410.0, 70.0, 56.0, k); oval(252.0, 436.0, 50.0, 40.0, k); oval(352.0, 432.0, 54.0, 43.2, k); oval(304.0, 366.0, 52.0, 41.6, k)
+        }
         hill(690.0, 10.0, 0.02, 2.0, 0x071C1B)
         val r = SeasonRandom(4)
-        for (i in 0 until 110) {
+        for (i in 0 until many(110)) {
             val x = r.next() * W; val h = 40 + r.next() * 90; val sw = sin(t * 0.9 + x * 0.03) * 8
             val w = 1.6 + r.next() * 1.6; val tip = x + sw + (r.next() - 0.5) * 20
             stroked(rgb(if (i % 3 != 0) 0x061514 else 0x0E2E22), w) { move(x, H); curve(x, H - h * 0.6, tip, H - h) }
         }
-        for (i in 0 until 34) {
+        for (i in 0 until many(34)) {
             val a = r.next() * TAU; val x = r.next() * W + sin(t * 0.35 + a) * 34; val y = 430 + r.next() * 370 + cos(t * 0.45 + a * 2) * 26
             val b = max(0.0, sin(t * (0.9 + r.next()) + a))
             glow(x, y, 15.0, 0xD6FF6E, b * 0.75); disc(x, y, 1.7, rgba(0xF4FFBE, b))
@@ -533,7 +580,7 @@ class SeasonScenes {
 
     private fun cityRain(t: Double) {
         sky(s(0.0, 0x141C2B), s(0.6, 0x2C3E55), s(1.0, 0x1A2432))
-        cloud(90 + sin(t * 0.06) * 20, 90.0, 1.9, 0x46566C, 0.4); cloud(310 + cos(t * 0.05) * 20, 130.0, 1.7, 0x3C4C62, 0.4)
+        cloud(sx(90.0) + sin(t * 0.06) * 20, 90.0, 1.9, 0x46566C, 0.4); cloud(sx(310.0) + cos(t * 0.05) * 20, 130.0, 1.7, 0x3C4C62, 0.4)
         var r = SeasonRandom(7)
         for (front in 0 until 2) {
             var x = -10.0
@@ -555,11 +602,11 @@ class SeasonScenes {
         }
         shaded(bands.getOrPut(3) { linear(0.0, 656.0, 0.0, H, s(0.0, 0x1B2735), s(1.0, 0x0B1119)) }) { c.drawRect(0f, 656f, W.toFloat(), 856f, fill) }
         r = SeasonRandom(15)
-        for (i in 0 until 15) {
+        for (i in 0 until many(15)) {
             val x = r.next() * W; val k = if (r.next() > 0.4) 0xFFBE6E else 0x82C8FF
             for (j in 0 until 9) { val w = 12 + r.next() * 14; box(x - w / 2 + sin(t * 1.6 + j + i) * 4, 664.0 + j * 19, w, 9.0, rgba(k, 0.2 * (1 - j / 9.0))) }
         }
-        for (i in 0 until 34) {
+        for (i in 0 until many(34)) {
             val p = wrap(r.next() + t * 0.9, 1.0); val x = r.next() * W; val y = 676 + r.next() * 160
             ring(x, y, p * 16, p * 4.5, rgba(0xC8DCF0, 0.45 * (1 - p)), 1.0)
         }
@@ -570,9 +617,9 @@ class SeasonScenes {
     private fun thunder(t: Double) {
         val p = wrap(t, 9.0); val flash = if (p < 0.9) sin(p / 0.9 * PI).pow(2) else 0.0
         sky(s(0.0, 0x12131F), s(0.5, 0x2B3048), s(1.0, 0x3C4254))
-        val r = SeasonRandom(floor(t / 9).toInt() * 17 + 3); val lx = 90 + r.next() * 210
+        val r = SeasonRandom(floor(t / 9).toInt() * 17 + 3); val lx = sx(90 + r.next() * 210)
         if (flash > 0) glow(lx, 230.0, 330.0, 0xBEC8FF, 0.42 * flash)
-        for (i in 0 until 9) cloud(wrap(i * 137 + t * (3 + i % 3 * 2), W + 260) - 130, 60.0 + i * 26, 1.5 + (i % 3) * 0.35, STORM[i % 3], STORM_A[i % 3])
+        for (i in 0 until many(9)) cloud(wrap(i * 137 + t * (3 + i % 3 * 2), W + 260) - 130, 60.0 + i % 9 * 26, 1.5 + (i % 3) * 0.35, STORM[i % 3], STORM_A[i % 3])
         if (flash > 0) {
             var x = lx; var y = 270.0; var n = 0; var bx = 0.0; var by = 0.0
             stroked(rgba(0xE8ECFF, 0.8 * flash), 2.4) {
@@ -589,12 +636,22 @@ class SeasonScenes {
         sky(s(0.0, 0x0F3B40), s(0.5, 0x17595A), s(1.0, 0x0B2D33))
         drift(t, 10, 5, 3.0, 1.0) { x, y, k, _, _, _ -> glow(x, y, 90 * k, 0x78DCC8, 0.07) }
         val r = SeasonRandom(27)
-        for (i in 0 until 24) {
+        for (i in 0 until many(24)) {
             val per = 2.4 + r.next() * 2; val p = wrap(t + r.next() * per, per) / per; val x = r.next() * W; val y = r.next() * H
             for (j in 0 until 2) { val q = p - j * 0.16; if (q > 0) ring(x, y, q * 46, q * 26, rgba(0xC8F5EB, 0.42 * (1 - q)), 1.2) }
         }
+        for (k in 0 until tiles) shifted(k * 390.0) { pads(t, k * 150 % 400.0) }
+        for (k in 0 until tiles) shifted(k * 390.0) {
+            val dy = k * 150 % 400.0
+            flower(286.0, wrap(548 + dy, H), 1.25, 1, t); flower(112.0, wrap(648 + dy, H), 1.5, 2, t); flower(52.0, wrap(408 + dy, H), 0.9, 3, t); flower(338.0, wrap(100 + dy, H), 0.85, 4, t)
+        }
+        rain(t, 34, 6, 22.0, 520.0, -0.05, 0.22)
+    }
+
+    /** @param dy moves the leaves down (and round again), so that wide ponds don't repeat. */
+    private fun pads(t: Double, dy: Double) {
         for (i in 0 until 9) {
-            at(PADS[i * 4] + sin(t * 0.3 + i) * 3, PADS[i * 4 + 1] + cos(t * 0.35 + i) * 2, PADS[i * 4 + 3], PADS[i * 4 + 2]) {
+            at(PADS[i * 4] + sin(t * 0.3 + i) * 3, wrap(PADS[i * 4 + 1] + dy, H) + cos(t * 0.35 + i) * 2, PADS[i * 4 + 3], PADS[i * 4 + 2]) {
                 c.scale(1f, 0.62f)
                 disc(3.0, 9.0, 46.0, rgba(0x001418, 0.3))
                 rect.set(-46f, -46f, 46f, 46f)
@@ -602,8 +659,6 @@ class SeasonScenes {
                 for (j in 1 until 9) line(0.0, 0.0, cos(j * 0.68) * 41, sin(j * 0.68) * 41, rgba(0xBEF0BE, 0.25), 1.2)
             }
         }
-        flower(286.0, 548.0, 1.25, 1, t); flower(112.0, 648.0, 1.5, 2, t); flower(52.0, 408.0, 0.9, 3, t); flower(338.0, 100.0, 0.85, 4, t)
-        rain(t, 34, 6, 22.0, 520.0, -0.05, 0.22)
     }
 
     private fun flower(x: Double, y: Double, s: Double, i: Int, t: Double) = at(x, y + sin(t * 0.7 + i) * 2, 0.0, s) {
@@ -617,9 +672,9 @@ class SeasonScenes {
 
     private fun mistyHills(t: Double) {
         sky(s(0.0, 0x5F7C86), s(0.45, 0x87A296), s(1.0, 0x1C4A2E))
-        cloud(80 + sin(t * 0.05) * 30, 110.0, 1.8, 0xE1EBEB, 0.22); cloud(300 - sin(t * 0.04) * 30, 170.0, 1.5, 0xE1EBEB, 0.2)
+        cloud(sx(80.0) + sin(t * 0.05) * 30, 110.0, 1.8, 0xE1EBEB, 0.22); cloud(sx(300.0) - sin(t * 0.04) * 30, 170.0, 1.5, 0xE1EBEB, 0.2)
         hill(330.0, 46.0, 0.012, 1.0, 0x6E9385); fog(t, 390.0, 80.0, 0xE1ECE6, 0.5, 7.0, 0.0); hill(430.0, 52.0, 0.013, 3.6, 0x4B7D62)
-        val wx = 236.0; val wy = hillY(wx, 430.0, 52.0, 0.013, 3.6) + 6
+        val wx = sx(236.0); val wy = hillY(wx, 430.0, 52.0, 0.013, 3.6) + 6
         for (i in 0 until 26) {
             val x = wx - 7 + (i % 7) * 2.4; val o = wrap(i * 41 + t * 130, 170.0)
             line(x, wy + o, x + 0.5, min(wy + o + 40, wy + 190), rgba(0xEEF8F8, 0.55), 2.0)
@@ -628,7 +683,7 @@ class SeasonScenes {
         fog(t, 520.0, 70.0, 0xDCEAE2, 0.4, -10.0, 90.0); hill(560.0, 40.0, 0.012, 5.2, 0x2F6845)
         fog(t, 630.0, 70.0, 0xD2E4D8, 0.32, 13.0, 200.0); hill(660.0, 30.0, 0.014, 1.2, 0x1F5234)
         val r = SeasonRandom(10)
-        for (i in 0 until 40) { val x = r.next() * W; oval(x, hillY(x, 720.0, 18.0, 0.016, 2.0), 14 + r.next() * 14, 12 + r.next() * 14, rgb(if (i % 2 == 0) 0x143F27 else 0x19492D)) }
+        for (i in 0 until many(40)) { val x = r.next() * W; oval(x, hillY(x, 720.0, 18.0, 0.016, 2.0), 14 + r.next() * 14, 12 + r.next() * 14, rgb(if (i % 2 == 0) 0x143F27 else 0x19492D)) }
         hill(724.0, 18.0, 0.016, 2.0, 0x143F27); hill(790.0, 10.0, 0.02, 4.0, 0x0C2C1B)
         rain(t, 60, 9, 20.0, 430.0, -0.1, 0.24, 0.9)
     }
@@ -641,15 +696,15 @@ class SeasonScenes {
     private fun rainOnGlass(t: Double) {
         sky(s(0.0, 0x10182A), s(1.0, 0x1C1B30))
         var r = SeasonRandom(19)
-        for (i in 0 until 26) {
+        for (i in 0 until many(26)) {
             val x = r.next() * W; val y = 200 + r.next() * 560; val s = 20 + r.next() * 42
             disc(x + sin(t * 0.15 + i) * 10, y, s, rgba(BOKEH[i % 5], 0.1 + 0.07 * (0.5 + 0.5 * sin(t * 0.5 + i))))
         }
         box(0.0, 0.0, W, H, rgba(0x8CA5C8, 0.07))
         r = SeasonRandom(23)
-        for (i in 0 until 150) { val x = r.next() * W; val y = r.next() * H; drop(x, y, 1 + r.next() * r.next() * 5) }
+        for (i in 0 until many(150)) { val x = r.next() * W; val y = r.next() * H; drop(x, y, 1 + r.next() * r.next() * 5) }
         val trail = bands.getOrPut(4) { linear(0.0, -170.0, 0.0, 0.0, 0.0 to 0xAAC8E6, 1.0 to rgba(0xAAC8E6, 0.26)) }
-        for (i in 0 until 13) {
+        for (i in 0 until many(13)) {
             val x0 = r.next() * W; val sp = 26 + r.next() * 50; val off = r.next() * 1200; val s = 4.5 + r.next() * 3.5
             val y = wrap(off + t * sp + sin(t * 1.3 + i) * 14, H + 260) - 60
             c.save(); c.translate(0f, y.toFloat()); pen.shader = trail
@@ -663,21 +718,22 @@ class SeasonScenes {
 
     private fun paperBoats(t: Double) {
         sky(s(0.0, 0x33506A), s(0.42, 0x5D8296), s(0.5, 0x3E6C80), s(1.0, 0x143243))
-        cloud(100 + sin(t * 0.06) * 24, 110.0, 1.6, 0xD2E1EB, 0.2); cloud(320.0, 180.0, 1.2, 0xD2E1EB, 0.16)
+        cloud(sx(100.0) + sin(t * 0.06) * 24, 110.0, 1.6, 0xD2E1EB, 0.2); cloud(sx(320.0), 180.0, 1.2, 0xD2E1EB, 0.16)
         hill(366.0, 12.0, 0.014, 2.0, 0x2F5A55)
         shaded(bands.getOrPut(5) { linear(0.0, 380.0, 0.0, H, s(0.0, 0x5D8C9A), s(1.0, 0x143243)) }) { c.drawRect(0f, 384f, W.toFloat(), H.toFloat(), fill) }
         val r = SeasonRandom(33)
-        for (i in 0 until 36) {
+        for (i in 0 until many(36)) {
             val v = r.next(); val y = 396 + v * 440; val w = 14 + v * 40; val x = wrap(r.next() * W + t * (3 + v * 6), W + 80) - 40
             line(x, y, x + w, y, rgba(0xDCF0F5, 0.13), 1.5)
         }
-        for (i in 0 until 26) {
+        for (i in 0 until many(26)) {
             val p = wrap(r.next() + t * 0.5, 1.0); val v = r.next(); val x = r.next() * W; val y = 400 + v * 430
             ring(x, y, p * (12 + v * 26), p * (4 + v * 8), rgba(0xE1F0F5, 0.45 * (1 - p)), 1.1)
         }
-        for (i in 0 until 4) {
-            val a = rgb(BOAT_COLORS[i * 2]); val b = rgb(BOAT_COLORS[i * 2 + 1])
-            at(wrap(BOATS[i * 4] + t * BOATS[i * 4 + 3], W + 180) - 90, BOATS[i * 4 + 1] + sin(t * 1.3 + i * 2) * 4, sin(t * 1.1 + i) * 0.07, BOATS[i * 4 + 2]) {
+        for (n in 0 until if (wide) 8 else 4) {
+            val i = if (wide) n / 2 else n; val copy = if (wide) n % 2 else 0
+            val a = rgb(BOAT_COLORS[(i + copy) % 4 * 2]); val b = rgb(BOAT_COLORS[(i + copy) % 4 * 2 + 1])
+            at(wrap(sx(BOATS[i * 4]) + copy * W * 0.47 + t * BOATS[i * 4 + 3], W + 180) - 90, BOATS[i * 4 + 1] + sin(t * 1.3 + i * 2) * 4, sin(t * 1.1 + i) * 0.07, BOATS[i * 4 + 2]) {
                 oval(0.0, 14.0, 44.0, 6.0, rgba(0x081E2A, 0.35))
                 poly(a, -15.0, 0.0, 0.0, -34.0, 15.0, 0.0); poly(b, 0.0, -34.0, 15.0, 0.0, 0.0, 0.0)
                 poly(a, -46.0, -10.0, -14.0, 0.0, 14.0, 0.0, 46.0, -10.0, 26.0, 14.0, -26.0, 14.0); poly(b, -46.0, -10.0, -26.0, 14.0, 0.0, 14.0, -10.0, 1.0)
@@ -693,23 +749,24 @@ class SeasonScenes {
     private fun diyas(t: Double) {
         sky(s(0.0, 0x1A0F2E), s(0.6, 0x40193F), s(1.0, 0x5A2530))
         val r = SeasonRandom(40)
-        for (i in 0 until 24) disc(r.next() * W, 60 + r.next() * 480, 9 + r.next() * 24, rgba(DIYA_BOKEH[i % 3], 0.07 + 0.07 * (0.5 + 0.5 * sin(t * 0.8 + i * 1.7))))
+        for (i in 0 until many(24)) disc(r.next() * W, 60 + r.next() * 480, 9 + r.next() * 24, rgba(DIYA_BOKEH[i % 3], 0.07 + 0.07 * (0.5 + 0.5 * sin(t * 0.8 + i * 1.7))))
         for (row in 0 until 3) {
-            stroked(rgba(0x3C1E28, 0.9), 1.4) { for (x in 0..390 step 10) if (x == 0) move(0.0, garland(0.0, row)) else to(x.toDouble(), garland(x.toDouble(), row)) }
-            for (x in 8 until 390 step 22) {
+            stroked(rgba(0x3C1E28, 0.9), 1.4) { for (x in 0..W.toInt() step 10) if (x == 0) move(0.0, garland(0.0, row)) else to(x.toDouble(), garland(x.toDouble(), row)) }
+            for (x in 8 until W.toInt() step 22) {
                 val y = garland(x.toDouble(), row); val k = BULBS[(x + row) % 4]; val a = 0.55 + 0.45 * sin(t * 1.5 + x + row)
                 glow(x.toDouble(), y + 5, 12.0, k, 0.6 * a); disc(x.toDouble(), y + 5, 2.6, rgba(k, 0.55 + 0.45 * a))
             }
         }
         shaded(bands.getOrPut(6) { linear(0.0, 600.0, 0.0, H, 0.0 to 0x3A1626, s(0.2, 0x3A1626), s(1.0, 0x1D0A14)) }) { c.drawRect(0f, 600f, W.toFloat(), 850f, fill) }
-        at(195.0, 740.0, 0.0, 1.0) {
+        at(195 + mid, 740.0, 0.0, 1.0) {
             c.scale(1f, 0.4f)
             for (j in 0 until 4) {
                 val size = RANGOLI[j * 2].toDouble(); val n = RANGOLI[j * 2 + 1]
                 for (i in 0 until n) at(cos(i * TAU / n) * size * 0.72, sin(i * TAU / n) * size * 0.72, i * TAU / n - PI / 2, 1.0) { leaf(size * 0.36, size * 0.13, RANGOLI_COLORS[j]) }
             }
         }
-        for (i in 0 until 9) diya(DIYAS[i * 3], DIYAS[i * 3 + 1], DIYAS[i * 3 + 2], i, t)
+        val side = ceil(mid / 390).toInt()
+        for (i in 0 until 9) for (k in -side..side) diya(DIYAS[i * 3] + mid + k * 390, DIYAS[i * 3 + 1], DIYAS[i * 3 + 2], i, t)
     }
 
     private fun diya(x: Double, y: Double, s: Double, i: Int, t: Double) {
@@ -732,10 +789,11 @@ class SeasonScenes {
         sky(s(0.0, 0x070A1E), s(0.7, 0x1B1840), s(1.0, 0x33204A))
         stars(t, 60, 600.0, 50)
         val life = 5.2
-        for (i in 0 until 6) {
-            val time = t + i * life / 6 + 1.9; val n = floor(time / life).toInt(); val p = wrap(time, life) / life
+        val shells = if (wide) 14 else 6
+        for (i in 0 until shells) {
+            val time = t + i * life / shells + 1.9; val n = floor(time / life).toInt(); val p = wrap(time, life) / life
             val r = SeasonRandom(n * 31 + i * 7 + 1)
-            val x = 50 + r.next() * 290; val y = 120 + r.next() * 300; val k = SPARKS[(r.next() * 6).toInt()]; val size = 80 + r.next() * 60
+            val x = 50 + r.next() * (W - 100); val y = 120 + r.next() * 300; val k = SPARKS[(r.next() * 6).toInt()]; val size = 80 + r.next() * 60
             if (p < 0.26) {
                 val u = p / 0.26; val yy = 760 - (760 - y) * (1 - (1 - u) * (1 - u))
                 pen.shader = linear(0.0, yy, 0.0, yy + 46, 0.0 to rgba(0xFFE6B4, 0.9), 1.0 to 0xFFC878)
@@ -769,8 +827,9 @@ class SeasonScenes {
         shaded(bands.getOrPut(7) { linear(0.0, 720.0, 0.0, H, s(0.0, 0x4A3158), s(1.0, 0x1A1430)) }) { c.drawRect(0f, 724f, W.toFloat(), 854f, fill) }
         val paper = bands.getOrPut(8) { linear(0.0, -34.0, 0.0, 28.0, s(0.0, 0xD9652B), s(0.6, 0xFFA544), s(1.0, 0xFFE7A6)) }
         val r = SeasonRandom(71)
-        for (i in 0 until 22) {
-            val x0 = r.next() * W; val y0 = r.next() * 1000; val s = 0.22 + (i / 22.0).pow(1.8) * 1.05; val p = r.next() * TAU
+        val count = many(22)
+        for (i in 0 until count) {
+            val x0 = r.next() * W; val y0 = r.next() * 1000; val s = 0.22 + (i / count.toDouble()).pow(1.8) * 1.05; val p = r.next() * TAU
             val x = x0 + sin(t * 0.3 + p) * 14; val y = 860 - wrap(y0 + t * (7 + s * 14), 1000.0)
             glow(x, y + 8 * s, 70 * s, 0xFFA046, 0.5 * (0.9 + 0.1 * sin(t * 5 + p)))
             at(x, y, sin(t * 0.6 + p) * 0.06, s) {
@@ -785,16 +844,16 @@ class SeasonScenes {
 
     private fun kaash(t: Double) {
         sky(s(0.0, 0x2F5C8F), s(0.55, 0xA9BCC8), s(0.75, 0xF0CFA0), s(1.0, 0x6B7A4A))
-        glow(300.0, 560.0, 230.0, 0xFFE6B4, 0.6)
+        glow(sx(300.0), 560.0, 230.0, 0xFFE6B4, 0.6)
         for (i in 0 until 4) {
-            val x = wrap(KAASH_CLOUDS[i * 4] + t * KAASH_CLOUDS[i * 4 + 3], 640.0) - 120; val y = KAASH_CLOUDS[i * 4 + 1]; val s = KAASH_CLOUDS[i * 4 + 2]
+            val x = wrap(sx(KAASH_CLOUDS[i * 4]) + t * KAASH_CLOUDS[i * 4 + 3], W + 250) - 120; val y = KAASH_CLOUDS[i * 4 + 1]; val s = KAASH_CLOUDS[i * 4 + 2]
             cloud(x, y + 5 * s, s, 0x7896B9, 0.35); cloud(x, y, s, WHITE, 0.5)
         }
         hill(610.0, 10.0, 0.014, 2.0, 0x6E8A6A); hill(650.0, 8.0, 0.018, 1.0, 0x54713F)
         val r = SeasonRandom(80)
         for (row in 0 until 4) {
             hill(690.0 + row * 44, 6.0, 0.02, row.toDouble(), KAASH_HILLS[row])
-            val n = 24 - row * 3; val s = 0.55 + row * 0.24; val base = 710.0 + row * 46
+            val n = many(24 - row * 3); val s = 0.55 + row * 0.24; val base = 710.0 + row * 46
             for (i in 0 until n) {
                 val x = (i + r.next()) * W / n; val h = (120 + r.next() * 60) * s
                 val w = (sin(t * 0.9 + x * 0.012 + row * 0.6) * 0.5 + 0.7) * 34 * s; val ty = base - h
@@ -811,17 +870,21 @@ class SeasonScenes {
     private fun harvestMoon(t: Double) {
         sky(s(0.0, 0x0D1B36), s(0.5, 0x2B4668), s(0.75, 0x7A6A5A), s(1.0, 0x2A2412))
         stars(t, 60, 420.0, 91)
+        shifted(mid) {
         glow(195.0, 300.0, 260.0, 0xFFE2A0, 0.5); disc(195.0, 300.0, 74.0, rgb(0xFFE9B8))
         val spot = rgba(0xDEBA78, 0.35)
         disc(170.0, 280.0, 14.0, spot); disc(220.0, 320.0, 19.0, spot); disc(205.0, 262.0, 8.0, spot); disc(160.0, 326.0, 9.0, spot)
-        cloud(wrap(t * 4 + 120, 640.0) - 120, 326.0, 1.0, 0x1E304C, 0.45); cloud(wrap(t * 3 + 430, 640.0) - 120, 250.0, 0.7, 0x1E304C, 0.35)
+        }
+        cloud(wrap(t * 4 + 120 + mid, W + 250) - 120, 326.0, 1.0, 0x1E304C, 0.45); cloud(wrap(t * 3 + 430 + mid, W + 250) - 120, 250.0, 0.7, 0x1E304C, 0.35)
         hill(590.0, 12.0, 0.012, 1.0, 0x33404A)
+        shifted(right * 0.2) {
         box(58.0, 566.0, 60.0, 46.0, rgb(0x1B1E22)); poly(rgb(0x1B1E22), 44.0, 570.0, 88.0, 534.0, 132.0, 570.0)
         box(80.0, 582.0, 14.0, 16.0, rgb(0xFFC46B)); glow(87.0, 590.0, 40.0, 0xFFBE64, 0.45)
+        }
         hill(622.0, 6.0, 0.018, 2.0, 0x4A4326)
         val r = SeasonRandom(66)
         for (row in 0 until 7) {
-            val y = 650.0 + row * 30; val s = 0.4 + row * 0.13; val n = 34 - row * 2
+            val y = 650.0 + row * 30; val s = 0.4 + row * 0.13; val n = many(34 - row * 2)
             hill(y, 3.0, 0.02, row.toDouble(), if (row % 2 == 0) 0x6B5B26 else 0x5A4B1C)
             for (i in 0 until n) {
                 val x = (i + r.next()) * W / n; val h = (30 + r.next() * 14) * s; val w = (sin(t + x * 0.015 + row * 0.5) * 0.5 + 0.6) * 16 * s
@@ -833,12 +896,13 @@ class SeasonScenes {
 
     private fun fallingLeaves(t: Double) {
         sky(s(0.0, 0x3A2A3F), s(0.5, 0xA5563A), s(1.0, 0xE0A050))
-        glow(120.0, 250.0, 290.0, 0xFFDC96, 0.5)
+        glow(sx(120.0), 250.0, 290.0, 0xFFDC96, 0.5)
         hill(560.0, 34.0, 0.011, 1.0, 0x8E4A33); hill(630.0, 22.0, 0.014, 3.0, 0x6E3528)
         val r = SeasonRandom(52)
-        for (i in 0 until 34) { val x = r.next() * W; oval(x, hillY(x, 636.0, 22.0, 0.014, 3.0) - 10, 13 + r.next() * 12, 17 + r.next() * 16, rgb(BUSHES[i % 4])) }
+        for (i in 0 until many(34)) { val x = r.next() * W; oval(x, hillY(x, 636.0, 22.0, 0.014, 3.0) - 10, 13 + r.next() * 12, 17 + r.next() * 16, rgb(BUSHES[i % 4])) }
         hill(636.0, 22.0, 0.014, 3.0, 0x6E3528); hill(690.0, 12.0, 0.016, 5.0, 0x4A241F)
         val bark = rgb(0x2B1518)
+        shifted(right * 0.88) {
         poly(bark, 318.0, H, 330.0, 330.0, 352.0, 330.0, 384.0, H)
         for (i in BRANCHES.indices step 5) stroked(bark, BRANCHES[i + 4]) {
             move(BRANCHES[i], BRANCHES[i + 1]); curve((BRANCHES[i] + BRANCHES[i + 2]) / 2, BRANCHES[i + 1] - 20, BRANCHES[i + 2], BRANCHES[i + 3])
@@ -847,15 +911,16 @@ class SeasonScenes {
             val a = r.next() * TAU; val d = sqrt(r.next()); val rot = r.next() * TAU + sin(t * 0.9 + i) * 0.12
             at(312 + cos(a) * d * 170, 270 + sin(a) * d * 150 + sin(t + i) * 1.5, rot, 0.7 + r.next() * 0.5) { leaf(28.0, 11.0, LEAVES[i % 4]) }
         }
+        }
         hill(780.0, 8.0, 0.02, 2.0, 0x3A1A18)
-        for (i in 0 until 90) at(r.next() * W, 788 + r.next() * 50, r.next() * TAU, 0.6) { leaf(26.0, 10.0, LEAVES[i % 3]) }
+        for (i in 0 until many(90)) at(r.next() * W, 788 + r.next() * 50, r.next() * TAU, 0.6) { leaf(26.0, 10.0, LEAVES[i % 3]) }
         drift(t, 34, 77, -16.0, 34.0) { x, y, k, p, _, i ->
             at(x + sin(t * 0.9 + p) * 22, y, sin(t * 0.8 + p) * 1.4 + p, 0.6 + k * 0.5) { c.scale((0.4 + 0.6 * abs(cos(t * 1.1 + p))).toFloat(), 1f); leaf(28.0, 11.0, FALLING[i % 3]) }
         }
     }
 
     companion object {
-        const val W = 390.0
+        const val BASE_W = 390.0
         const val H = 844.0
         private const val TAU = PI * 2
         private const val WHITE = 0xFFFFFF

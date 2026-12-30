@@ -17,7 +17,6 @@ import androidx.activity.OnBackPressedCallback
 import android.widget.ImageView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
@@ -39,14 +38,19 @@ import com.powerplayer.app.ui.library.SettingsFragment
 import com.powerplayer.app.ui.library.StreamsFragment
 import com.powerplayer.app.ui.library.VideosFragment
 import com.powerplayer.app.util.ArtLoader
+import com.google.android.material.navigation.NavigationBarView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : BaseActivity() {
 
     private lateinit var b: ActivityMainBinding
     private val vm: LibraryViewModel by viewModels()
+
+    /** The tabs: a side menu on TVs, a bottom bar on phones. */
+    private val side by lazy { Tv.isTv(this) }
+    private val nav: NavigationBarView get() = if (side) b.sideNav else b.bottomNav
 
     private var service: AudioPlaybackService? = null
     private var bound = false
@@ -123,8 +127,10 @@ class MainActivity : AppCompatActivity() {
         FocusRing.attach(this)
         setupRemote()
 
-        b.bottomNav.setOnItemSelectedListener { switchTo(it.itemId); true }
-        b.bottomNav.setOnItemReselectedListener { }
+        b.sideNav.isVisible = side
+        b.bottomNav.isVisible = !side
+        nav.setOnItemSelectedListener { switchTo(it.itemId); true }
+        nav.setOnItemReselectedListener { }
         if (savedInstanceState == null) switchTo(R.id.nav_videos)
 
         b.miniPlayer.setOnClickListener { startActivity(Intent(this, AudioPlayerActivity::class.java)) }
@@ -150,25 +156,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (AudioPlaybackService.handleVolumeKey(event)) return true
-        // Remote: Menu, or Left where there is nothing further left, jumps to the bottom tabs, so
+        // Remote: Menu, or Left where there is nothing further left, jumps to the tabs, so
         // nobody has to scroll through a long list to reach them.
         if (event.action == KeyEvent.ACTION_DOWN && !b.root.isInTouchMode) {
             val focus = currentFocus
             if (event.keyCode == KeyEvent.KEYCODE_MENU) { focusTabs(); return true }
-            // At either end of the tabs, stay there instead of jumping up into the page.
-            if (focus != null && inTabs(focus)) {
-                val next = when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> focus.focusSearch(View.FOCUS_LEFT)
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> focus.focusSearch(View.FOCUS_RIGHT)
-                    else -> focus
-                }
-                if (next == null || !inTabs(next)) return true
-            }
+            if (focus != null && inTabs(focus) && stopAtTabsEdge(focus, event.keyCode)) return true
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && focus !is EditText &&
                 !inTabs(focus) && focus.focusSearch(View.FOCUS_LEFT).let { it == null || it == focus || inTabs(it) }
             ) { focusTabs(); return true }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * At the ends of the tabs, stay there instead of jumping somewhere into the page. From the
+     * bottom of the side menu, Down reaches the mini player without a long scroll.
+     */
+    private fun stopAtTabsEdge(focus: View, key: Int): Boolean {
+        val direction = when (key) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (side) return false else View.FOCUS_RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> if (side) View.FOCUS_UP else return false
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (side) View.FOCUS_DOWN else return false
+            else -> return false
+        }
+        val next = focus.focusSearch(direction)
+        if (next != null && inTabs(next)) return false
+        if (direction == View.FOCUS_DOWN && b.miniPlayer.isVisible) b.miniPlayer.requestFocus()
+        return true
     }
 
     /** Remote: Back goes from the content to the tabs first, and only then leaves the app. */
@@ -182,19 +198,19 @@ class MainActivity : AppCompatActivity() {
             back.isEnabled = focus != null && !b.root.isInTouchMode && !inTabs(focus)
         }
         b.root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
-            // Coming down from the content: land on the open tab, not on whichever is nearest.
+            // Coming from the content: land on the open tab, not on whichever is nearest.
             if (old != null && new != null && !b.root.isInTouchMode && inTabs(new) && !inTabs(old) &&
-                new.id != b.bottomNav.selectedItemId) focusTabs()
+                new.id != nav.selectedItemId) focusTabs()
             update()
         }
         b.root.viewTreeObserver.addOnTouchModeChangeListener { update() }
     }
 
     private fun focusTabs() {
-        b.bottomNav.findViewById<View>(b.bottomNav.selectedItemId)?.requestFocus()
+        nav.findViewById<View>(nav.selectedItemId)?.requestFocus()
     }
 
-    private fun inTabs(view: View): Boolean = generateSequence(view) { it.parent as? View }.any { it === b.bottomNav }
+    private fun inTabs(view: View): Boolean = generateSequence(view) { it.parent as? View }.any { it === nav }
 
     private fun bindAudio() {
         if (!bound) bound = bindService(Intent(this, AudioPlaybackService::class.java), connection, BIND_AUTO_CREATE)
@@ -204,7 +220,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Selects a tab from code; the nav listener then swaps the fragment. */
     fun showTab(id: Int) {
-        b.bottomNav.selectedItemId = id
+        nav.selectedItemId = id
     }
 
     private fun switchTo(id: Int) {

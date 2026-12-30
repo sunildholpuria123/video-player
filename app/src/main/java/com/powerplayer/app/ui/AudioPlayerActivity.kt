@@ -13,7 +13,6 @@ import android.view.KeyEvent
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -35,7 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class AudioPlayerActivity : AppCompatActivity() {
+class AudioPlayerActivity : BaseActivity() {
 
     private lateinit var b: ActivityAudioPlayerBinding
     private lateinit var prefs: PlayerPrefs
