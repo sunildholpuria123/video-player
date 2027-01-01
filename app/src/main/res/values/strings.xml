@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Power Player</string>
+    <string name="app_name">Dhoon Player</string>
     <string name="videos">Videos</string>
     <string name="audio">Music</string>
     <string name="search">Search</string>
@@ -38,7 +38,7 @@
     <string name="duplicates">Duplicates</string>
     <string name="no_duplicates">No duplicate files found.\nFiles count as duplicates when their titles match, ignoring copy marks like “(1)” or “- Copy”.</string>
     <string name="keep">Keep</string>
-    <string name="limited_video_access">Power Player can only see the videos you picked, because access is set to “limited”.
+    <string name="limited_video_access">Dhoon Player can only see the videos you picked, because access is set to “limited”.
 Allow all videos to see your whole library.</string>
     <string name="allow_all_videos">Allow all videos</string>
     <string name="no_file_picker">This device has no file picker. Install a file manager and open the file from there.</string>

@@ -17,6 +17,7 @@ android {
         targetSdk = 37
         versionCode = 6
         versionName = "1.5"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     // libVLC ships native libs for every ABI; split APKs keep each download small.
@@ -50,6 +51,7 @@ android {
         if (project.hasProperty("testBuild")) debug {
             applicationIdSuffix = ".test"
             versionNameSuffix = "-test"
+            manifestPlaceholders["appLabel"] = "Dhoon Test"
         }
         release {
             signingConfig = signingConfigs.findByName("release")
