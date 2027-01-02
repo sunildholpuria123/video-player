@@ -1,4 +1,4 @@
-# Power Player
+# Dhoon Player
 
 A video and music player for Android, written in Kotlin. Video uses **ExoPlayer (Media3)** first and falls back to **libVLC 3.7** automatically, so it handles almost every format; music uses libVLC:
 

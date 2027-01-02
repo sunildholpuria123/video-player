@@ -29,14 +29,14 @@ jobs:
       - name: APK for most phones (arm64)
         uses: actions/upload-artifact@v4
         with:
-          name: PowerPlayer-test-arm64
+          name: DhoonPlayer-test-arm64
           path: app/build/outputs/apk/debug/*arm64-v8a*.apk
           if-no-files-found: error
           retention-days: 14
       - name: APK for older 32-bit phones
         uses: actions/upload-artifact@v4
         with:
-          name: PowerPlayer-test-32bit
+          name: DhoonPlayer-test-32bit
           path: app/build/outputs/apk/debug/*armeabi-v7a*.apk
           if-no-files-found: error
           retention-days: 14
